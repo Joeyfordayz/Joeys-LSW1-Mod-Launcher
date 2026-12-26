@@ -1,0 +1,5 @@
+LSWDisplay.dll is built with 32-bit MinGW-w64 and MinHook 1.3.4
+(https://github.com/TsudaKageyu/minhook), unpacked next to lswdisplay.cpp:
+
+i686-w64-mingw32-gcc -O2 -c -Iminhook-1.3.4/include minhook-1.3.4/src/hook.c minhook-1.3.4/src/buffer.c minhook-1.3.4/src/trampoline.c minhook-1.3.4/src/hde/hde32.c
+i686-w64-mingw32-g++ -O2 -msse2 -mfpmath=sse -shared -static -s -Iminhook-1.3.4/include -o LSWDisplay.dll lswdisplay.cpp pads.cpp graphics.cpp hook.o buffer.o trampoline.o hde32.o -lgdi32 -luser32 -lwinmm -ldinput8 -ldxguid -lsetupapi -ladvapi32 -Wl,--kill-at

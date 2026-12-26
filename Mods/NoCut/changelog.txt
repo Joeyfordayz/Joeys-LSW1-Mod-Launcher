@@ -1,0 +1,119 @@
+-- 1.0 (beta) --
+
+The very start of developing NoCuts + NoShips for LSW1 PC.
+
+1: The V1.0 DLL's only skip intro cutscenes of all levels that have intros as their own Scene ID for intro cutscenes.
+This includes Negotiations, Podrace (the intro is skipped if you dont have NoShips active which just skips all of podrace ofcs), Theed, Maul, Kamino, Factory, Jedi Battle, Dooku, Ruin, Vader and ANH.
+
+
+-- 1.1 --
+
+1: By This time, Sonic7 has produced the python script that changes the length of every cutscene in the Cut folder which is this directory: (LEGO Star Wars Game\lego_data\Cut). the script changes the fpsec length of all the .txt files (which is each cutscene in game) to be 30000 fps basically.
+
+2: Added more to the DLL. it now also skips the episode ending cutscene, credits and status screen and goes straight to the diner immediately. works for each episode. works in a similar way like the intro skips by replacing the scene ID, but does it in a slightly different way to work properly.
+
+3: Made a 2nd DLL thats designed to fix the occasional bug where the game drops out player 2 by force after exiting a level (originally caused by the cutscenes being skipped)
+
+
+-- 1.2 --
+
+1: Very simple addition. just like the episode 1, 2 and 3 exiting cutscenes and credits screen skips, i added the same type of skip to ANH.
+
+2: Combined the 2 DLL's into a singular DLL. (P2DropFix & the main part of the dll)
+
+
+-- 1.3 --
+
+1: The only change from 1.2 here is a gunship scene id swap for just the NoShips specific DLL to be the end room rather than first room. This was done for the NoShips python script so it can properly exit the level quickly. no changes made to the other dll thats separate for WithShips.
+
+
+-- 1.4 --
+
+1: Entirely redid the episode exits. Rather than it being a traditional ID swap among other things, its done differently and almost matches identically with how coolestto's nocuts works for GCN.
+
+2: Removed the credits skip i made in ANH since it kept spawning me at the door rather than the default spawn location in the diner. I tried to make it work like episode 1 2 and 3 episode exits but i couldn't replicate it. And i deem it unnecessary anyways unless a full 100% run (Not NSR) is to be performed, which doesn't make much sense for a nocuts run anyways. (it also isn't a selectable category on the CE Leaderboard. only NSR is.)
+
+
+-- 1.4.1 --
+
+1: Made the episode exits for episode 2 and 3 slightly faster by scene ID swapping the cutscene to the latest part of the cutscene (for example the episode 3 exit/outro cutscene is split up into 3 parts and i sped up the skip by it ignoring the first 2 parts of the cutscene entirely.)
+
+
+-- 1.5 --
+
+1: Completely redid the player 2 dropout fix code. its far simpler and is 100% reliable now. 
+
+
+-- 1.6 --
+
+1: Added the ability to skip/mash through the negotiations status screen, but ONLY if you exit the level with 0 studs.
+
+
+-- 1.6.1 --
+
+1: Fixed the tiny issue for the WithShips DLL. it used to copy what the normal NoShips DLL did with Gunship and went straight to room Gunship_B. but now it starts in Gunship_A again like the game intended.
+
+
+-- 1.7 --
+
+1: Added the diner camera pan skip upon loading into a new game. it now functions identically to what its like to load a saved file. so no more camera pan and saves maybe around 10 seconds.
+
+
+-- 1.8 --
+
+1: Finally added Consistent Jedi Battle. In short, Jedi Battle is forcing the exact same Seed as coolestto's GCN Nocuts, meaning the spawn locations for all the red dudes and blue dudes during "Hide & Seek" will always be the same every run. No more stupid RNG!
+
+Side note: this completes NoCuts for PC atleast for the any% category. the other catagories need a little more work in regards for the ship levels
+
+
+-- 1.8.1 --
+
+1: Accidentally forgot to remove the Jedi Battle Seed logging feature on v1.8. It created an extra unnecessary .txt file in your directory/scripts folder, or wherever you have the dll/asi script to be injected. here on 1.8.1 its fixed and patched out. doesn't change anything in game.
+
+     - Any% Finished
+
+     - Concludes NoCut WithShips
+
+
+-- 1.9 --
+
+1: Podrace and Gunship ship levels now write studs and minikits upon skipped level completion. Successfully providing completed True Jedi and 10/10 Minikits. WithShips is unchanged and 1.8.1 will remain the latest and best WithShips dll for use.
+
+
+-- 1.9.1 --
+
+1: Coruscant is now also patched to provide required studs and minikits just like the other 2 ship levels. 1.9 is a hugely important update for running catagories besides any%. All in all it concludes:
+
+     - All Levels supported
+       - Writes required studs for all ship levels to reach True Jedi threshold (25k in Podrace, 20k in Gunship and Coruscant)
+
+     - All Minikits supported
+       - Writes 10/10 Minikits for all ship levels (Which also adds 50k studs in rewards for the levels each)
+
+     - Ends up with a total of 75k studs for Podrace, and 70k for Gunship and Coruscant
+
+     - Concludes NoCut NoShips
+
+
+-- 1.9.2 --
+
+1: Coruscant was actually broken in 1.9.1, just a minor fix so it works properly
+
+
+-- 1.9.3 --
+
+1: Fixed polling issues with the intro cutscenes that were often quietly failing. (also made the same patch to WithShips 1.8.1 and turned that into 1.8.2)
+
+
+-- 1.9.4 --
+
+1: Added the streaming display to be enabled for only specific rooms of certain levels, matching the behavior of coolestto's gcn nocuts, which is just every room with a Wrong Warp in it.
+
+     - The rooms its active in are Negotiations end room, invasion room 3, maul room 3, chancellor room 3 4 and 6, and ruin room 2.
+
+
+-- 1.9.5 --
+
+1: Added fast title screen resets. There are 2 keyboard hotkeys to execute it, Press either F9 or Shift + Backspace
+
+Side note: Nocuts withships is also labled version 1.9.5 to prevent any confusion. 
