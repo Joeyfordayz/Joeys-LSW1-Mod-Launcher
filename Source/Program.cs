@@ -9,7 +9,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Joey's LSW1 Mod Launcher")]
 [assembly: AssemblyProduct("Joey's LSW1 Mod Launcher")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5")]
 
 namespace LswLauncher
@@ -37,6 +37,7 @@ namespace LswLauncher
         public string SkipVersion = "";
         public DisplaySettings Display;
         public ControllerSettings Controller;
+        public InputDisplaySettings Input;
         Ini ini = new Ini();
 
         public Session(string dataDir)
@@ -53,6 +54,7 @@ namespace LswLauncher
             SkipVersion = g.Get("SkipVersion");
             Display = DisplaySettings.Load(ini.One("Display"));
             Controller = ControllerSettings.Load(ini.One("Controller"));
+            Input = InputDisplaySettings.Load(ini.One("InputDisplay"));
             Engine.Game = g.Get("Game");
             if (!ValidGame(Engine.Game))
                 Engine.Game = new[] { DefaultGame, AppDir, Path.GetDirectoryName(AppDir.TrimEnd('\\', '/')) }.FirstOrDefault(ValidGame);
@@ -106,6 +108,7 @@ namespace LswLauncher
             }
             Display.Save(ini.One("Display"));
             Controller.Save(ini.One("Controller"));
+            Input.Save(ini.One("InputDisplay"));
             ini.Sections.RemoveAll(s => s.Items.Count == 0);
             ini.Save(SettingsFile);
         }
@@ -180,7 +183,7 @@ namespace LswLauncher
             {
                 bool on = !vanilla && On[m.Id];
                 core |= on;
-                Environment.SetEnvironmentVariable(o.Variable, on ? Values[m.Id][o.Setting] : null);
+                Environment.SetEnvironmentVariable(o.Variable, on ? o.Setting.Length > 0 ? Values[m.Id][o.Setting] : o.Value : null);
             }
             if ((Display.Needed || Controller.Enabled || core) && !vanilla)
             {

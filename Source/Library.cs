@@ -115,7 +115,7 @@ namespace LswLauncher
     public class ExeByte { public long Offset; public byte Old, New; }
 
     // An option of the launcher's own Core\LSWDisplay.dll, passed on in an environment variable
-    public class CoreOption { public string Variable, Setting; }
+    public class CoreOption { public string Variable, Setting, Value; }   // the value comes from a setting, or is always the same
 
     public class Mod
     {
@@ -166,9 +166,9 @@ namespace LswLauncher
             }
             foreach (var s in ini.All("Core"))
             {
-                var o = new CoreOption { Variable = s.Get("Variable"), Setting = s.Get("Setting") };
-                if (!Regex.IsMatch(o.Variable, "^LSW_[A-Z]+$") || !m.Settings.Any(x => x.Name == o.Setting))
-                    throw new InvalidDataException("[Core] needs a Variable starting with LSW_ and the Name of a [Setting].");
+                var o = new CoreOption { Variable = s.Get("Variable"), Setting = s.Get("Setting"), Value = s.Get("Value") };
+                if (!Regex.IsMatch(o.Variable, "^LSW_[A-Z]+$") || (o.Setting.Length > 0 ? !m.Settings.Any(x => x.Name == o.Setting) : o.Value.Length == 0))
+                    throw new InvalidDataException("[Core] needs a Variable starting with LSW_ and either a Value or the Name of a [Setting].");
                 m.CoreOptions.Add(o);
             }
             foreach (var s in ini.All("LinePatch"))

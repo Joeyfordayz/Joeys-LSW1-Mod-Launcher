@@ -13,6 +13,7 @@
 //   fpssize  size of the FPS counter in percent, 50 = normal
 // Controller settings arrive in LSW_PAD and are handled in pads.cpp.
 // LSW_AA is the amount of anti-aliasing (2, 4, 8 or 16), handled in graphics.cpp.
+// LSW_NODXDIAG = 1 skips the hardware check.
 //
 // HOW IT WORKS
 //   The game describes its screen to Direct3D in a D3DPRESENT_PARAMETERS block that is also its own
@@ -33,13 +34,19 @@
 //   Controllers keep working, as the game itself asks for.
 //
 // WIDESCREEN
-//   The 3D view's shape is one number, height/width, set in one place (0.75 = 4:3). HUD items are then
+//   The 3D view's shape is one number, height/width (0.75 = 4:3), kept in the current camera. The game sets it once at
+//   the start, but cutscenes, menus and parts of the HUD bring cameras of their own with 0.75 in them. So it's set
+//   again every time a camera is put to use, right before the game reads it. HUD items are then
 //   moved so each keeps its original distance from the screen edge. With s = how many times wider
 //   than 4:3 the screen is:
 //        items placed in view space:    x' = x + (s - 1)
 //        items placed in screen space:  x' = 1 - (1 - x) / s
 //   Every location is checked for its original contents first and skipped if it doesn't match.
 //   Thanks to AuToMaNiAk005, whose widescreen tool showed which HUD values matter.
+//
+// HARDWARE CHECK
+//   Every time it starts, the game asks DxDiag about the graphics card, which can take seconds. It carries
+//   on fine without an answer, so with LSW_NODXDIAG it's told that DxDiag isn't installed.
 #include "shared.h"
 #include <d3d9.h>
 #include <mmsystem.h>
@@ -230,11 +237,27 @@ struct Release
     DWORD aspect;                       // operand of: mov [aspect], 0.75
     struct { DWORD at; float was; bool view; } hud[5];
     DWORD counterText, textDivisor;     // operands of: fld [hud x], fidiv [640]
+    DWORD camera;                       // mov ecx, [aspect], after a camera has been copied in and before it's used
 };
 static const Release releases[] = {
-    { "EU", 0x0052A839, { { 0x772A78, 0.685f, false }, { 0x772A80, 0.65f, true }, { 0x772A88, 0.61f, false }, { 0x772A94, 0.65f, true }, { 0x772AB0, 0.775f, true } }, 0x004807FF, 0x00535EBF },
-    { "US", 0x00529DB9, { { 0x770A60, 0.685f, false }, { 0x770A68, 0.65f, true }, { 0x770A70, 0.61f, false }, { 0x770A7C, 0.65f, true }, { 0x770A98, 0.775f, true } }, 0x03B3C9EC, 0x03B3C0FB },
+    { "EU", 0x0052A839, { { 0x772A78, 0.685f, false }, { 0x772A80, 0.65f, true }, { 0x772A88, 0.61f, false }, { 0x772A94, 0.65f, true }, { 0x772AB0, 0.775f, true } }, 0x004807FF, 0x00535EBF, 0x004B37C8 },
+    { "US", 0x00529DB9, { { 0x770A60, 0.685f, false }, { 0x770A68, 0.65f, true }, { 0x770A70, 0.61f, false }, { 0x770A7C, 0.65f, true }, { 0x770A98, 0.775f, true } }, 0x03B3C9EC, 0x03B3C0FB, 0x004B3168 },
 };
+
+// Replaces "mov ecx, [aspect]" with a call that sets it first.
+static bool FixCameras(DWORD at, DWORD aspect, float shape)
+{
+    BYTE was[6] = { 0x8B, 0x0D };
+    memcpy(was + 2, &aspect, 4);
+    if (!Readable((void*)at, 6) || memcmp((void*)at, was, 6)) return false;
+    BYTE* c = (BYTE*)VirtualAlloc(NULL, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    if (!c) return false;
+    c[0] = 0xC7; c[1] = 0x05; memcpy(c + 2, &aspect, 4); memcpy(c + 6, &shape, 4);   // mov dword [aspect], shape
+    memcpy(c + 10, was, 6); c[16] = 0xC3;                                            // mov ecx, [aspect]; ret
+    BYTE call[6] = { 0xE8, 0, 0, 0, 0, 0x90 };
+    DWORD rel = (DWORD)c - (at + 5); memcpy(call + 1, &rel, 4);
+    return Poke(at, call, 6);
+}
 
 static void ApplyWidescreen()
 {
@@ -245,6 +268,7 @@ static void ApplyWidescreen()
     for (const Release& r : releases)
     {
         if (!Readable((void*)(r.aspect - 6), 10) || *(WORD*)(r.aspect - 6) != 0x05C7 || memcmp((void*)r.aspect, &normal, 4)) continue;
+        const bool cameras = FixCameras(r.camera, *(DWORD*)(r.aspect - 4), shape);
         Poke(r.aspect, &shape, 4);
         int hud = 0;
         for (auto& i : r.hud)
@@ -266,7 +290,7 @@ static void ApplyWidescreen()
             textWidth = (int)(640 * s + 0.5f);
             int* p = &textWidth; text += Poke(r.textDivisor, &p, 4);
         }
-        Log("widescreen: %s release, shape %.4f, HUD %d/5, text %d/2", r.name, shape, hud, text);
+        Log("widescreen: %s release, shape %.4f, HUD %d/5, text %d/2, cameras %s", r.name, shape, hud, text, cameras ? "yes" : "no");
         return;
     }
     Log("widescreen: this version of the game isn't recognised, so the picture shape was left alone");
@@ -572,6 +596,19 @@ static void HookSoundAndInput()
     if (background) Log("background: sound %s, input %s", realSoundCreate ? "ready" : "not found", realInputCreate ? "ready" : "not found");
 }
 
+// --------------------------------------------------------- hardware check
+
+typedef HRESULT (WINAPI* CoCreate_t)(REFCLSID, IUnknown*, DWORD, REFIID, void**);
+static CoCreate_t realCoCreate;
+static HRESULT WINAPI MyCoCreate(REFCLSID c, IUnknown* outer, DWORD ctx, REFIID id, void** out)
+{
+    static const GUID dxdiag = { 0xA65B8071, 0x3BFE, 0x4213, { 0x9A, 0x5B, 0x49, 0x1D, 0xA4, 0x46, 0x1C, 0xA7 } };
+    if (!IsEqualGUID(c, dxdiag)) return realCoCreate(c, outer, ctx, id, out);
+    if (out) *out = NULL;
+    Log("DxDiag skipped");
+    return REGDB_E_CLASSNOTREG;
+}
+
 // -------------------------------------------------------------------- start
 
 // Without this, display scaling makes Windows lie about the screen size and blur the picture.
@@ -606,6 +643,8 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID)
     GetEnvironmentVariableA("LSW_AA", aa, sizeof aa);
     aaSamples = atoi(aa);
     if (aaSamples != 2 && aaSamples != 4 && aaSamples != 8 && aaSamples != 16) aaSamples = 0;
+    char dx[4] = "";
+    GetEnvironmentVariableA("LSW_NODXDIAG", dx, sizeof dx);
     if (!GetEnvironmentVariableA("LSW_DISPLAY_LOG", logPath, sizeof logPath)) logPath[0] = 0;
     if (logPath[0]) DeleteFileA(logPath);
 
@@ -614,8 +653,16 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID)
     if (!create || MH_Initialize() != MH_OK) return FALSE;
     if (cfg.custom) UseRealPixels();
     Hook(create, (void*)MyCreate9, (void**)&realCreate9);
-    Log("LSWDisplay 1.0: %s", s);
+    Log("LSWDisplay 1.1: %s", s);
     if (cfg.custom) Hook((void*)GetProcAddress(GetModuleHandleA("user32.dll"), "SetCursor"), (void*)MySetCursor, (void**)&realSetCursor);
+    if (dx[0] == '1')
+    {
+        HMODULE ole = GetModuleHandleA("ole32.dll");
+        void* co = ole ? (void*)GetProcAddress(ole, "CoCreateInstance") : NULL;
+        if (co) Hook(co, (void*)MyCoCreate, (void**)&realCoCreate);
+        Log(realCoCreate ? "DxDiag: will be skipped" : "DxDiag: couldn't be turned off");
+    }
+    if (padCfg.on) PadsShare();
     HookSoundAndInput();
     return realCreate9 != NULL;
 }

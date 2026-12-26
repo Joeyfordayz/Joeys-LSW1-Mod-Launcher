@@ -26,6 +26,7 @@
 #include <setupapi.h>
 #include <winusb.h>
 #include <dbt.h>
+#include <sddl.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,7 +43,7 @@ extern const GUID padGuid[2] = {
 enum { A = 1, B = 2, X = 4, Y = 8, LB = 16, RB = 32, BACK = 64, START = 128, LS = 256, RS = 512, LT = 1024, RT = 2048,
        UP = 1 << 16, DOWN = 1 << 17, LEFT = 1 << 18, RIGHT = 1 << 19 };
 
-struct State { float lx, ly, rx, ry; DWORD buttons; };          // sticks -1..1, y down, untouched by any correction
+struct State { float lx, ly, rx, ry; DWORD buttons; float lt, rt; };   // sticks -1..1, y down, untouched by any correction; triggers 0..1
 struct Source
 {
     bool here, wasIdle, wasCentered, used;
@@ -52,6 +53,8 @@ struct Source
     float nx, ny;                                               // left stick with the resting point and reach taken out
     float reach;                                                // how far this stick physically travels (1 = full range)
     float cx, cy; bool centered;                                // resting position
+    float rcx, rcy, rreach;                                     // the same for the right stick, only used for input displays
+    int kind;                                                   // 0 Xbox, 1 PlayStation, 2 GameCube
 };
 enum { XPADS = 0, DPADS = 4, GPADS = 12, SOURCES = 16 };
 static Source src[SOURCES];
@@ -67,11 +70,14 @@ static float Clamp1(float v) { return max(-1.0f, min(1.0f, v)); }
 static void Normalize(Source& s)
 {
     float x = s.now.lx, y = s.now.ly;
-    if (!s.centered) { s.centered = true; s.cx = fabsf(x) < 0.25f ? x : 0; s.cy = fabsf(y) < 0.25f ? y : 0; }
+    if (!s.centered) { s.centered = true; s.cx = fabsf(x) < 0.25f ? x : 0; s.cy = fabsf(y) < 0.25f ? y : 0;
+                       s.rcx = fabsf(s.now.rx) < 0.25f ? s.now.rx : 0; s.rcy = fabsf(s.now.ry) < 0.25f ? s.now.ry : 0; }
     x -= s.cx; y -= s.cy;
     float r = sqrtf(x * x + y * y);
     s.reach = min(1.0f, max(s.reach, r));
     s.nx = x / s.reach; s.ny = y / s.reach;
+    r = sqrtf((s.now.rx - s.rcx) * (s.now.rx - s.rcx) + (s.now.ry - s.rcy) * (s.now.ry - s.rcy));
+    s.rreach = min(1.0f, max(s.rreach, r));
 }
 
 // Round stick in, what the game wants out. The angle is kept exactly; the larger axis becomes the real distance
@@ -173,20 +179,27 @@ void PadTranslate(const Layout& l, const float* axis, int axes, const BYTE* butt
     out.lx = Read(l.in[oLX], axis, axes, button, hat, false); out.ly = Read(l.in[oLY], axis, axes, button, hat, false);
     out.rx = Read(l.in[oRX], axis, axes, button, hat, false); out.ry = Read(l.in[oRY], axis, axes, button, hat, false);
     out.buttons = 0;
-    if (Read(l.in[oLT], axis, axes, button, hat, true) > 0.6f) out.buttons |= LT;
-    if (Read(l.in[oRT], axis, axes, button, hat, true) > 0.6f) out.buttons |= RT;
+    out.lt = Read(l.in[oLT], axis, axes, button, hat, true); if (out.lt > 0.6f) out.buttons |= LT;
+    out.rt = Read(l.in[oRT], axis, axes, button, hat, true); if (out.rt > 0.6f) out.buttons |= RT;
     for (int i = 0; i < BUTTONS; i++) if (Read(l.in[oButtons + i], axis, axes, button, hat, false) > 0.5f) out.buttons |= buttonNames[i].bit;
 }
 
 // ------------------------------------------------------------- who is playing
 
 // Called with the lock held after a source has fresh input.
+static int Kind(const char* name)
+{
+    static const char* ps[] = { "PS1", "PS2", "PS3", "PS4", "PS5", "PSX", "PlayStation", "Playstation", "DualShock", "Dualshock", "DualSense", "Sony" };
+    for (auto n : ps) if (strstr(name, n)) return 1;
+    return strstr(name, "GameCube") || strstr(name, "Gamecube") || !strncmp(name, "GC ", 3) ? 2 : 0;
+}
+
 static void Update(int i, const State& st, const char* name, float reach)
 {
     Source& s = src[i];
     if (!s.here)
     {
-        memset(&s, 0, sizeof s); s.here = true; s.reach = reach;
+        memset(&s, 0, sizeof s); s.here = true; s.reach = s.rreach = reach; s.kind = Kind(name);
         strncpy(s.name, name, sizeof s.name - 1);
         Log("controller connected: %s", name);
     }
@@ -251,7 +264,7 @@ static void ReadXInput(bool rescan)
         if (!src[XPADS + i].here && !rescan) continue;          // asking about empty slots is slow
         XState x = {};
         bool ok = xget(i, &x) == 0;
-        State s = { x.lx / 32767.0f, -x.ly / 32767.0f, x.rx / 32767.0f, -x.ry / 32767.0f, 0 };
+        State s = { x.lx / 32767.0f, -x.ly / 32767.0f, x.rx / 32767.0f, -x.ry / 32767.0f, 0, x.lt / 255.0f, x.rt / 255.0f };
         for (auto& m : map) if (x.buttons & m.x) s.buttons |= m.bit;
         if (x.lt > 100) s.buttons |= LT;
         if (x.rt > 100) s.buttons |= RT;
@@ -397,6 +410,8 @@ void PadGameCube(const BYTE* p, State& s)                       // one port's 9 
     if (p[2] & 2) s.buttons |= RB;                               // Z
     if ((p[2] & 4) || p[8] > 110) s.buttons |= RT;
     if ((p[2] & 8) || p[7] > 110) s.buttons |= LT;
+    s.lt = p[2] & 8 ? 1 : Clamp1(max(0, p[7] - 40) / 170.0f);    // triggers rest around 20 to 40
+    s.rt = p[2] & 4 ? 1 : Clamp1(max(0, p[8] - 40) / 170.0f);
 }
 
 static DWORD WINAPI AdapterThread(void*)
@@ -437,6 +452,38 @@ static DWORD WINAPI AdapterThread(void*)
     }
 }
 
+// ------------------------------------------------------------ input displays
+
+static PadView* shared;
+
+// The launcher may not be running as administrator when the game is, so anyone may read it.
+void PadsShare()
+{
+    SECURITY_ATTRIBUTES sa = { sizeof sa };
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorA("D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GR;;;WD)", SDDL_REVISION_1, &sa.lpSecurityDescriptor, NULL)) sa.lpSecurityDescriptor = NULL;
+    HANDLE h = CreateFileMappingA(INVALID_HANDLE_VALUE, sa.lpSecurityDescriptor ? &sa : NULL, PAGE_READWRITE, 0, 2 * sizeof(PadView), PADS_SHARED);
+    if (sa.lpSecurityDescriptor) LocalFree(sa.lpSecurityDescriptor);
+    if (h) shared = (PadView*)MapViewOfFile(h, FILE_MAP_WRITE, 0, 0, 2 * sizeof(PadView));   // stays until the game closes
+}
+
+static void View(PadView* out)
+{
+    EnterCriticalSection(&lock);
+    for (int p = 0; p < 2; p++)
+    {
+        PadView v = {};
+        if (player[p] >= 0)
+        {
+            const Source& s = src[player[p]];
+            v = { 1, s.kind, s.nx, s.ny, (s.now.rx - s.rcx) / s.rreach, (s.now.ry - s.rcy) / s.rreach, s.now.lt, s.now.rt, s.now.buttons };
+            if (sqrtf(v.lx * v.lx + v.ly * v.ly) < 0.05f) v.lx = v.ly = 0;      // no jitter at rest
+            if (sqrtf(v.rx * v.rx + v.ry * v.ry) < 0.08f) v.rx = v.ry = 0;
+        }
+        out[p] = v;
+    }
+    LeaveCriticalSection(&lock);
+}
+
 // ------------------------------------------------------------- reader thread
 
 static volatile bool changed = true;                            // something was plugged in or out
@@ -474,6 +521,7 @@ static DWORD WINAPI ReaderThread(void*)
         if (scanX) lastX = now;
         ReadXInput(scanX);
         ReadDirectInput(scan);
+        if (shared) View(shared);
         Sleep(2);
     }
 }
@@ -509,6 +557,24 @@ extern "C" __declspec(dllexport) int WINAPI PadPreview(HINSTANCE self, int on, i
     LeaveCriticalSection(&lock);
     *buttons = s.buttons;
     return result;
+}
+
+// For the launcher's input displays: both players. While the game is running with controller support it's the one reading
+// them, and this returns 2. Otherwise this copy reads them itself and returns 1. Follow up with PadPreview(on = 0) to let go.
+extern "C" __declspec(dllexport) int WINAPI PadViews(HINSTANCE self, PadView* out)
+{
+    memset(out, 0, 2 * sizeof *out);
+    if (HANDLE h = OpenFileMappingA(FILE_MAP_READ, FALSE, PADS_SHARED))
+    {
+        if (void* p = MapViewOfFile(h, FILE_MAP_READ, 0, 0, 2 * sizeof *out)) { memcpy(out, p, 2 * sizeof *out); UnmapViewOfFile(p); }
+        CloseHandle(h);
+        paused = true;                                           // the game needs the GameCube adapter
+        return 2;
+    }
+    paused = false;
+    PadsStart(self);
+    View(out);
+    return 1;
 }
 
 // ----------------------------------------------- automatic layout (EU release)

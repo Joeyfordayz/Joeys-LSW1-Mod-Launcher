@@ -26,6 +26,7 @@ To skip it, right-click the zip **before** you extract it, choose **Properties**
 - **Cutscene Pausing:** lets you pause during cutscenes
 - **Debug Menu:** unlocks the developers' debug menu
 - **Anti-aliasing:** x2 to x16
+- **Skip DxDiag:** skips the hardware check, so the game starts and restarts faster
 - **CPU Affinity Fix:** helps with stability (on by default)
 - **Autosave Fix:** makes the autosave option in the game work
 
@@ -37,6 +38,7 @@ To skip it, right-click the zip **before** you extract it, choose **Properties**
 **Controllers**
 - Xbox, PlayStation, GameCube and most others
 - A fix for round sticks, so diagonals run at full speed
+- Input display for OBS, in GameCube, Xbox and PlayStation style
 
 **Also**
 - Quick restart

@@ -13,9 +13,14 @@ typedef HRESULT (WINAPI* InputCreate_t)(HINSTANCE, DWORD, REFIID, void**, IUnkno
 extern InputCreate_t realInputCreate;
 
 // ---- pads.cpp
+// What an input display needs to know. The game's copy of this DLL keeps it in shared memory (PADS_SHARED) while
+// it runs, because a GameCube adapter can only be read by one program.
+struct PadView { int here, kind; float lx, ly, rx, ry, lt, rt; DWORD buttons; };   // kind: 0 Xbox, 1 PlayStation, 2 GameCube
+#define PADS_SHARED "Local\\JoeysLSW1Launcher.Pads"
 struct PadSettings { int on, automatic, stick, deadzone, dpad; };   // stick: 0 fixed, 1 DXTweak style, 2 original
 extern PadSettings padCfg;
 extern const GUID padGuid[2];                                  // the two controllers the game is shown
+void PadsShare();                                             // makes the shared memory; the game only
 void PadsStart(HINSTANCE self);                                // starts reading controllers
 void PadsHookGame();                                           // automatic layout; call once the game's code is unpacked
 bool PadsEnumerate(LPDIENUMDEVICESCALLBACKA cb, void* ref);

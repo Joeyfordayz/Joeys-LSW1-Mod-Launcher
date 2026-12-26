@@ -20,6 +20,7 @@ namespace LswLauncher
         readonly Button launch = new Button(), vanilla = new Button();
         readonly ToolTip tips = new ToolTip();
         readonly DisplayPanel display;
+        readonly ControllerPanel pads;
         readonly GameWatch watch = new GameWatch();
         readonly Timer watchTimer = new Timer { Interval = 50 };
         bool filling, going;
@@ -38,7 +39,7 @@ namespace LswLauncher
             AllowDrop = true;
             using (var ico = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico")) if (ico != null) Icon = new Icon(ico);
             int u = Font.Height;                       // everything is sized from the font, so it scales with DPI
-            ClientSize = new Size(u * 60, u * 36);
+            ClientSize = new Size(u * 60, u * 39);
             MinimumSize = new Size(u * 44, u * 26);
 
             // --- toolbar
@@ -145,7 +146,7 @@ namespace LswLauncher
             var strip = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(u / 2, 0, u / 2, u / 3) };
             strip.Controls.Add(Tab("Mods", split, true));
             strip.Controls.Add(Tab("Display", display, false));
-            var pads = new ControllerPanel(s, Font);
+            pads = new ControllerPanel(s, Font);
             strip.Controls.Add(Tab("Controller", pads, false));
             var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
             body.Paint += (o, e) => ControlPaint.DrawBorder(e.Graphics, body.ClientRectangle, SystemColors.ControlDark, ButtonBorderStyle.Solid);
@@ -159,6 +160,7 @@ namespace LswLauncher
 
             DragEnter += (o, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
             DragDrop += (o, e) => { var f = (string[])e.Data.GetData(DataFormats.FileDrop); BeginInvoke((Action)(() => Add(f))); };
+            FormClosing += (o, e) => pads.CloseInput();
             KeyDown += (o, e) => { if (e.KeyCode == Keys.F5) { Reload(); e.Handled = true; } };
             Activated += (o, e) => RefreshStates();
             Shown += (o, e) => { if (s.Engine.Game == null) PickGame(); else { Reload(); FirstSetup(); } list.Focus(); watchTimer.Start(); if (s.CheckUpdates) CheckForUpdate(false); };
@@ -463,7 +465,7 @@ namespace LswLauncher
                 if (s.StartGame(job == Job.Plain, f => MessageBox.Show(this, Session.FailText(f), App.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes))
                 {
                     lastStart = DateTime.UtcNow;
-                    if (s.CloseAfterLaunch) Close();
+                    if (s.CloseAfterLaunch && !pads.InputOut) Close(); else if (s.CloseAfterLaunch) WindowState = FormWindowState.Minimized;   // the input display lives in here
                 }
             });
         }

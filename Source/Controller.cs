@@ -2,8 +2,6 @@
 // which the game gets these from in an environment variable. The tab asks the same DLL for its live view.
 using System;
 using System.Drawing;
-using System.IO;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
@@ -42,7 +40,8 @@ namespace LswLauncher
         readonly TableLayoutPanel page = new TableLayoutPanel(), body = new TableLayoutPanel(), test = new TableLayoutPanel();
         readonly StickView view = new StickView();
         readonly Timer timer = new Timer { Interval = 16 };
-        bool filling, watching;
+        readonly InputPanel input;
+        bool filling;
 
         public ControllerPanel(Session session, Font font)
         {
@@ -88,11 +87,17 @@ namespace LswLauncher
             foreach (var l in new[] { layoutNote, stickNote, deadNote }) { l.AutoSize = true; l.ForeColor = SystemColors.GrayText; l.UseMnemonic = false; l.MaximumSize = new Size(u * 26, 0); }
 
             found.AutoSize = pressed.AutoSize = true; found.UseMnemonic = pressed.UseMnemonic = false;
-            found.MaximumSize = pressed.MaximumSize = new Size(u * 18, 0);
-            view.Size = new Size(u * 13, u * 13);
-            Row(test, found, u / 2);
-            Row(test, view, u / 2);
-            Row(test, pressed, 0);
+            found.MaximumSize = pressed.MaximumSize = new Size(u * 11, 0);
+            view.Size = new Size(u * 10, u * 10);
+            var side = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, u / 2) };
+            var words = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = new Padding(u / 2, 0, 0, 0) };
+            view.Margin = Padding.Empty;
+            side.Controls.Add(view, 0, 0); side.Controls.Add(words, 1, 0);
+            Row(words, found, u / 2); Row(words, pressed, 0);
+            test.Controls.Add(side);
+            Row(test, new Label { Text = "Input display", AutoSize = true, Font = bold }, u / 3);
+            input = new InputPanel(s, font);
+            Row(test, input, 0);
             Controls.Add(page);
 
             filling = true;
@@ -101,9 +106,12 @@ namespace LswLauncher
             EventHandler ch = (o, e) => Store();
             use.CheckedChanged += ch; dpad.CheckedChanged += ch; layout.SelectedIndexChanged += ch; stick.SelectedIndexChanged += ch; dead.ValueChanged += ch;
             timer.Tick += (o, e) => Look();
-            VisibleChanged += (o, e) => { if (Visible) timer.Start(); else { timer.Stop(); LetGo(); } };
+            VisibleChanged += (o, e) => { if (Visible) timer.Start(); else { timer.Stop(); Pads.TestDone(); if (!input.IsOut) Pads.DisplayDone(); } };
             Hints();
         }
+
+        public bool InputOut { get { return input.IsOut; } }
+        public void CloseInput() { input.CloseWindow(); }
 
         static void Row(TableLayoutPanel t, Control c, int below) { c.Margin = new Padding(0, 0, 0, below); t.Controls.Add(c); }
 
@@ -127,29 +135,17 @@ namespace LswLauncher
         }
 
         // ---- live view
-        [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string path);
-        [DllImport("LSWDisplay.dll", CharSet = CharSet.Ansi)]
-        static extern int PadPreview(IntPtr self, int on, int stick, int dead, StringBuilder name, int size, float[] v, out uint buttons);
-        static IntPtr dll;
         static readonly string[] names = { "Jump (bottom)", "Special (right)", "Attack (left)", "Tag (top)", "L1", "R1", "Select", "Start", "Left stick", "Right stick", "L2", "R2",
             null, null, null, null, "Up", "Down", "Left", "Right" };
 
         void Look()
         {
-            if (Form.ActiveForm != FindForm() || !use.Checked) { LetGo(); view.Show(null, 0); found.Text = use.Checked ? "" : "Off"; pressed.Text = ""; return; }
-            var name = new StringBuilder(64); var v = new float[4]; uint b = 0; int state;
-            try
-            {
-                if (dll == IntPtr.Zero) dll = LoadLibraryW(Path.Combine(s.AppDir, "Core", "LSWDisplay.dll"));
-                if (dll == IntPtr.Zero) throw new DllNotFoundException();
-                state = PadPreview(dll, 1, c.Stick, c.Deadzone, name, name.Capacity, v, out b);
-                watching = true;
-            }
-            catch (Exception e)
-            {
-                if (!(e is DllNotFoundException || e is EntryPointNotFoundException || e is BadImageFormatException)) throw;
-                timer.Stop(); found.Text = @"Core\LSWDisplay.dll couldn't be opened."; return;
-            }
+            bool front = Form.ActiveForm == FindForm();
+            if (front) input.Look(); else if (!input.IsOut) Pads.DisplayDone();
+            if (!front || !use.Checked) { Pads.TestDone(); view.Show(null, 0); Put(found, use.Checked ? "" : "Off"); Put(pressed, ""); return; }
+            var name = new StringBuilder(64); var v = new float[4]; uint b;
+            int state = Pads.Test(s.AppDir, c, name, v, out b);
+            if (state < 0) { timer.Stop(); found.Text = @"Core\LSWDisplay.dll couldn't be opened."; return; }
             Put(found, state == 0 ? "No controller found. Plug one in." : state == 1 ? name + "\r\nPress a button on it." : name.ToString());
             var text = new StringBuilder();
             for (int i = 0; i < names.Length; i++) if ((b >> i & 1) != 0 && names[i] != null) text.Append(text.Length > 0 ? ", " : "").Append(names[i]);
@@ -158,14 +154,6 @@ namespace LswLauncher
         }
 
         static void Put(Label l, string t) { if (l.Text != t) l.Text = t; }
-
-        // The GameCube adapter can only be open in one program, so the game needs the launcher to drop it.
-        void LetGo()
-        {
-            if (!watching) return;
-            watching = false; uint b;
-            PadPreview(dll, 0, 0, 0, null, 0, null, out b);
-        }
     }
 
     // The gray dot is the stick, the big dot is what the game gets. The squares are where the game starts to walk and run.
