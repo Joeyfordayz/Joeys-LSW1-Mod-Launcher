@@ -8,13 +8,16 @@ A mod launcher for **LEGO Star Wars: The Video Game** (PC, 2005). Tick the mods 
 
 1. Download the zip from the link above and extract the whole folder anywhere, such as Documents.
 2. Run `Joeys LSW1 Mod Launcher.exe`.
-3. The first time, Windows may ask for permission. The launcher patches the game so it can use up to 4 GB of memory, and keeps a backup.
+3. Windows may show a blue **"Windows protected your PC"** screen when you open it. Click **More info**, then **Run anyway**. See below for why.
+4. The first time, Windows may also ask for permission to make changes. The launcher patches the game so it can use up to 4 GB of memory, and keeps a backup.
 
-You need your own installed copy of the game. No game files are included.
+You need your own installed copy of the game, **updated to version 1.0.0.2**. No game files are included.
 
-### "Windows protected your PC"
+### Why Windows shows a warning
 
-Windows shows this for new programs it hasn't seen many people use yet. To avoid it, right-click the zip **before** extracting, choose **Properties**, tick **Unblock** and click OK. Only do this for the zip from this page. All of the launcher's source code is in the [Source](Source) folder if you want to check it or build it yourself.
+Extracting the zip works like normal. The warning only comes up when you open the launcher, because it's a new program that Windows doesn't recognize yet. It usually shows if you extracted the zip with Windows itself, and not with 7-Zip.
+
+To skip it, right-click the zip **before** you extract it, choose **Properties**, tick **Unblock** and click OK. Only do this, or click Run anyway, if you downloaded the zip from this page. All of the launcher's source code is in the [Source](Source) folder if you want to check it or build it yourself.
 
 ## What it does
 
