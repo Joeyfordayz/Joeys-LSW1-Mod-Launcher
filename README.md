@@ -34,11 +34,12 @@ To skip it, right-click the zip **before** you extract it, choose **Properties**
 - Any resolution, in a borderless window, normal window or fullscreen
 - Widescreen fix
 - Framerate limit and an FPS counter in the game's own lettering
+- A clock in the corner of the screen
 
 **Controllers**
 - Xbox, PlayStation, GameCube and most others
 - A fix for round sticks, so diagonals run at full speed
-- Input display for OBS, in GameCube, Xbox and PlayStation style
+- Input display for OBS, in GameCube, Xbox and PlayStation style, with a custom layout if you want one
 
 **Also**
 - Quick restart

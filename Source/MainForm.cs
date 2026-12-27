@@ -39,7 +39,7 @@ namespace LswLauncher
             AllowDrop = true;
             using (var ico = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico")) if (ico != null) Icon = new Icon(ico);
             int u = Font.Height;                       // everything is sized from the font, so it scales with DPI
-            ClientSize = new Size(u * 60, u * 39);
+            ClientSize = new Size(u * 60, u * 41);
             MinimumSize = new Size(u * 44, u * 26);
 
             // --- toolbar

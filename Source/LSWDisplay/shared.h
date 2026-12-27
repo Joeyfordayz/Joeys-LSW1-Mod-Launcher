@@ -28,11 +28,11 @@ IDirectInputDevice8A* PadsDevice(int player);
 
 // ---- graphics.cpp
 struct IDirect3DDevice9; struct IDirect3DSurface9; struct _D3DPRESENT_PARAMETERS_;
-extern int fpsSize;                                            // FPS counter size in percent, 50 = normal
-float FpsScale();
+extern int fpsSize, clockSize;                                 // in percent, 50 = normal
+float TextScale(int size);
 extern int aaSamples;                                          // 0 = no anti-aliasing
 void StartBigPicture(IDirect3DDevice9* d, _D3DPRESENT_PARAMETERS_* pp);
 void ShowBigPicture(IDirect3DDevice9* d);
 void GraphicsLetGo();
-bool DrawFps(IDirect3DDevice9* d, int value);
+bool DrawCorner(IDirect3DDevice9* d, const char* clock, const char* fps);
 HRESULT GetRealBack(IDirect3DDevice9* d, IDirect3DSurface9** out);

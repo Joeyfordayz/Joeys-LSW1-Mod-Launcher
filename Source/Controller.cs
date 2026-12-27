@@ -106,7 +106,7 @@ namespace LswLauncher
             EventHandler ch = (o, e) => Store();
             use.CheckedChanged += ch; dpad.CheckedChanged += ch; layout.SelectedIndexChanged += ch; stick.SelectedIndexChanged += ch; dead.ValueChanged += ch;
             timer.Tick += (o, e) => Look();
-            VisibleChanged += (o, e) => { if (Visible) timer.Start(); else { timer.Stop(); Pads.TestDone(); if (!input.IsOut) Pads.DisplayDone(); } };
+            VisibleChanged += (o, e) => { if (Visible) timer.Start(); else { timer.Stop(); Pads.TestDone(); if (!input.InUse) Pads.DisplayDone(); } };
             Hints();
         }
 
@@ -141,7 +141,7 @@ namespace LswLauncher
         void Look()
         {
             bool front = Form.ActiveForm == FindForm();
-            if (front) input.Look(); else if (!input.IsOut) Pads.DisplayDone();
+            if (front) input.Look(); else if (!input.InUse) Pads.DisplayDone();
             if (!front || !use.Checked) { Pads.TestDone(); view.Show(null, 0); Put(found, use.Checked ? "" : "Off"); Put(pressed, ""); return; }
             var name = new StringBuilder(64); var v = new float[4]; uint b;
             int state = Pads.Test(s.AppDir, c, name, v, out b);

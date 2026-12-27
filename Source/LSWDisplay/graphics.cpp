@@ -1,4 +1,4 @@
-// Anti-aliasing and the FPS counter's font for LEGO Star Wars: The Video Game (PC)
+// Anti-aliasing, and the text of the FPS counter and clock, for LEGO Star Wars: The Video Game (PC)
 //
 // WHY SUPERSAMPLING AND NOT MSAA
 //   The game doesn't draw its scene to the screen. It draws it into a texture the size of the screen (made at
@@ -25,8 +25,8 @@ static GetBack_t realGetBack;
 static IDirect3DDevice9* device;            // the one the big picture belongs to; NULL when not in use
 static IDirect3DSurface9 *big, *bigDepth, *step[2];
 static int steps;
-int fpsSize = 50;
-float FpsScale() { return fpsSize < 50 ? 0.4f + fpsSize * 0.012f : fpsSize / 50.0f; }   // 0% is still readable
+int fpsSize = 50, clockSize = 50;
+float TextScale(int size) { return size < 50 ? 0.4f + size * 0.012f : size / 50.0f; }   // 0% is still readable
 int aaSamples;                              // 0, 2, 4, 8 or 16
 
 template <class T> static void Drop(T*& p) { if (p) { p->Release(); p = NULL; } }
@@ -104,15 +104,22 @@ void ShowBigPicture(IDirect3DDevice9* d)
     back->Release();
 }
 
-// ------------------------------------------------------------- FPS counter
-// The digits come from the game's own font picture, read from the player's game folder. White there, orange here.
+// ------------------------------------------------------- FPS counter and clock
+// The characters come from the game's own font picture, read from the player's game folder. White there, orange here.
 
-enum { SHEET_W = 512, SHEET_H = 1024, ROW_TOP = 247, ROW_H = 43, CAP_H = 36 };   // the row with the digits on it
-static WORD row[ROW_H][SHEET_W];                                                 // 4 bits each: alpha, red, green, blue
-static struct { int x, w; } glyph[10];
-static struct { float u0, u1, v1; int w; } cell[10];
-static IDirect3DTexture9* digits; static IDirect3DStateBlock9* saved;
-static int digitsFor, cellH;
+enum { SHEET_W = 512, SHEET_H = 1024, SHEET_USED = 360, ROW_H = 43, CAP_H = 36, DIGITS_TOP = 247, CHARS = 14 };
+static WORD sheet[SHEET_USED][SHEET_W];                                          // 4 bits each: alpha, red, green, blue
+static const char chars[CHARS + 1] = "0123456789:APM";
+static struct { int x, w, top; } glyph[CHARS] = { {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { 41, 17, 306 }, { 2, 36, 5 }, { 2, 32, 66 }, { 394, 40, 5 } };
+struct Letters                                                                   // the font at one size
+{
+    IDirect3DTexture9* tex; int height, cellH, space, digitW;
+    struct { float u0, u1, v1; int w; } cell[CHARS];
+};
+static Letters fpsLetters, clockLetters;
+static IDirect3DStateBlock9* saved;
+
+static bool Blank(int x, int top) { for (int y = 0; y < ROW_H; y++) if (sheet[top + y][x] >> 12) return false; return true; }
 
 static bool ReadFont()
 {
@@ -122,37 +129,40 @@ static bool ReadFont()
     char path[MAX_PATH + 64]; GetModuleFileNameA(NULL, path, MAX_PATH);
     char* end = strrchr(path, '\\'); if (!end) return false;
     strcpy(end + 1, "lego_data\\Stuff\\lego_font_06B.dds");
-    FILE* f = fopen(path, "rb"); if (!f) { Log("FPS counter: the game's font wasn't found, using plain digits"); return false; }
+    FILE* f = fopen(path, "rb"); if (!f) { Log("FPS and clock: the game's font wasn't found, using plain letters"); return false; }
     DWORD h[32];
     bool ok = fread(h, 4, 32, f) == 32 && h[0] == 0x20534444 && h[3] == SHEET_H && h[4] == SHEET_W && h[20] == 0x41 && h[22] == 16 && h[26] == 0xF000
-        && !fseek(f, 128 + ROW_TOP * SHEET_W * 2, SEEK_SET) && fread(row, sizeof row, 1, f) == 1;
+        && !fseek(f, 128, SEEK_SET) && fread(sheet, sizeof sheet, 1, f) == 1;
     fclose(f);
     int n = 0;
     for (int x = 0, from = -1; ok && x < SHEET_W && n < 10; x++)  // digits are separated by empty columns
     {
-        bool ink = false; for (int y = 0; y < ROW_H; y++) ink |= (row[y][x] >> 12) != 0;
+        const bool ink = !Blank(x, DIGITS_TOP);
         if (ink && from < 0) from = x;
-        if (!ink && from >= 0) { glyph[n].x = from; glyph[n++].w = x - from; from = -1; }
+        if (!ink && from >= 0) { glyph[n].x = from; glyph[n].top = DIGITS_TOP; glyph[n++].w = x - from; from = -1; }
     }
-    if (n != 10) { Log("FPS counter: the game's font isn't the usual one, using plain digits"); return false; }
+    for (int i = 10; n == 10 && i < CHARS; i++)                   // the others have to be exactly where they're expected
+        if (Blank(glyph[i].x, glyph[i].top) || !Blank(glyph[i].x - 1, glyph[i].top) || !Blank(glyph[i].x + glyph[i].w, glyph[i].top)) n = 0;
+    if (n != 10) { Log("FPS and clock: the game's font isn't the usual one, using plain letters"); return false; }
     state = 1;
     return true;
 }
 
-// Shrinks the digits to the exact size they're shown at, so they stay sharp.
-static bool MakeDigits(IDirect3DDevice9* d, int screenH)
+// Shrinks the characters to the exact size they're shown at, so they stay sharp.
+static bool MakeLetters(Letters& f, IDirect3DDevice9* d, int screenH, int size)
 {
-    if (digits && digitsFor == screenH) return true;
-    Drop(digits);
-    const float k = max(13.0f, screenH / 72.0f) * FpsScale() / CAP_H;         // how tall a digit is
-    cellH = (int)ceilf(ROW_H * k);
-    int total = 0; for (int i = 0; i < 10; i++) { cell[i].w = (int)ceilf(glyph[i].w * k); total += cell[i].w + 2; }
+    if (f.tex && f.height == screenH) return true;
+    Drop(f.tex);
+    const float k = max(13.0f, screenH / 72.0f) * TextScale(size) / CAP_H;    // how tall a digit is
+    const int cellH = f.cellH = (int)ceilf(ROW_H * k); auto& cell = f.cell;
+    f.space = max(2, (int)(CAP_H * k * 0.45f)); f.digitW = 0;
+    int total = 0; for (int i = 0; i < CHARS; i++) { cell[i].w = (int)ceilf(glyph[i].w * k); total += cell[i].w + 2; if (i < 10) f.digitW = max(f.digitW, cell[i].w); }
     int tw = 64, th = 16; while (tw < total) tw *= 2; while (th < cellH) th *= 2;
     D3DLOCKED_RECT l;
-    if (FAILED(d->CreateTexture(tw, th, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &digits, NULL))) return false;
-    if (FAILED(digits->LockRect(0, &l, NULL, 0))) { Drop(digits); return false; }
+    if (FAILED(d->CreateTexture(tw, th, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &f.tex, NULL))) return false;
+    if (FAILED(f.tex->LockRect(0, &l, NULL, 0))) { Drop(f.tex); return false; }
     for (int y = 0; y < th; y++) memset((BYTE*)l.pBits + y * l.Pitch, 0, tw * 4);
-    for (int i = 0, left = 0; i < 10; left += cell[i++].w + 2)
+    for (int i = 0, left = 0; i < CHARS; left += cell[i++].w + 2)
     {
         cell[i].u0 = (float)left / tw; cell[i].u1 = (float)(left + cell[i].w) / tw; cell[i].v1 = (float)cellH / th;
         for (int y = 0; y < cellH; y++) for (int x = 0; x < cell[i].w; x++)
@@ -162,7 +172,7 @@ static bool MakeDigits(IDirect3DDevice9* d, int screenH)
             for (int sy = (int)y0; sy < y1 && sy < ROW_H; sy++) for (int sx = (int)x0; sx < x1 && sx < glyph[i].w; sx++)
             {
                 const float part = (min(x1, sx + 1.0f) - max(x0, (float)sx)) * (min(y1, sy + 1.0f) - max(y0, (float)sy));
-                const WORD p = row[sy][glyph[i].x + sx];
+                const WORD p = sheet[glyph[i].top + sy][glyph[i].x + sx];
                 const float a = (p >> 12) / 15.0f * part;
                 alpha += a; light += a * (p >> 4 & 15) / 15.0f;
             }
@@ -171,41 +181,58 @@ static bool MakeDigits(IDirect3DDevice9* d, int screenH)
             ((DWORD*)((BYTE*)l.pBits + y * l.Pitch))[left + x] = a << 24 | r << 16 | g << 8 | b;   // already multiplied by alpha
         }
     }
-    digits->UnlockRect(0);
-    digitsFor = screenH;
+    f.tex->UnlockRect(0);
+    f.height = screenH;
     return true;
 }
 
 void GraphicsLetGo() { FreeBig(); Drop(saved); }                 // before a reset: these can't outlive it
 
-// Draws on the real back buffer, after the game is done with the frame. False if the font can't be used.
-bool DrawFps(IDirect3DDevice9* d, int value)
+struct Corner { float x, y, z, w, u, v; };
+enum { MAX_TEXT = 16 };
+
+// Adds a line of text and returns where it ends. "fixed" gives all digits the same room, so a clock doesn't wobble.
+static int Lay(const Letters& f, const char* text, bool fixed, int x, int top, Corner* v, int& n)
+{
+    n = 0;
+    for (const char* c = text; *c && n < MAX_TEXT * 6; c++)
+    {
+        const char* at = strchr(chars, *c);
+        if (!at) { x += f.space; continue; }
+        auto& g = f.cell[at - chars];
+        const int room = fixed && at - chars < 10 ? f.digitW : g.w;
+        const float l = x + (room - g.w) / 2 - 0.5f, t = top - 0.5f, r = l + g.w, b = t + f.cellH;
+        const Corner q[4] = { { l, t, 0, 1, g.u0, 0 }, { r, t, 0, 1, g.u1, 0 }, { l, b, 0, 1, g.u0, g.v1 }, { r, b, 0, 1, g.u1, g.v1 } };
+        for (int i : { 0, 1, 2, 2, 1, 3 }) v[n++] = q[i];
+        x += room;
+    }
+    return x;
+}
+
+// Draws the clock and then the FPS next to it, or just one of them ("" for none), on the real back buffer after the game
+// is done with the frame. False if the font can't be used.
+bool DrawCorner(IDirect3DDevice9* d, const char* clock, const char* fps)
 {
     if (!ReadFont()) return false;
     IDirect3DSurface9 *back = NULL, *was = NULL, *depth = NULL;
     if (FAILED(GetRealBack(d, &back))) return false;
     D3DSURFACE_DESC desc; back->GetDesc(&desc);
-    if (!MakeDigits(d, desc.Height) || (!saved && FAILED(d->CreateStateBlock(D3DSBT_ALL, &saved)))) { back->Release(); return false; }
+    if ((*clock && !MakeLetters(clockLetters, d, desc.Height, clockSize)) || (*fps && !MakeLetters(fpsLetters, d, desc.Height, fpsSize))
+        || (!saved && FAILED(d->CreateStateBlock(D3DSBT_ALL, &saved)))) { back->Release(); return false; }
 
-    struct Corner { float x, y, z, w; float u, v; } v[6 * 11];
-    char text[12]; sprintf(text, "%d", value);
-    int n = 0, x = max(2, (int)(desc.Height + 160) / 320), top = x;
-    for (char* c = text; *c; c++)
-    {
-        if (*c < '0' || *c > '9') continue;
-        auto& g = cell[*c - '0'];
-        const float l = x - 0.5f, t = top - 0.5f, r = l + g.w, b = t + cellH;
-        const Corner q[4] = { { l, t, 0, 1, g.u0, 0 }, { r, t, 0, 1, g.u1, 0 }, { l, b, 0, 1, g.u0, g.v1 }, { r, b, 0, 1, g.u1, g.v1 } };
-        for (int i : { 0, 1, 2, 2, 1, 3 }) v[n++] = q[i];
-        x += g.w;
-    }
+    static Corner v[2][MAX_TEXT * 6];
+    int n[2] = {};
+    const int edge = max(2, (int)(desc.Height + 160) / 320);
+    int x = edge;
+    if (*clock) x = Lay(clockLetters, clock, true, x, edge, v[0], n[0]) + 3 * max(clockLetters.space, fpsLetters.space);
+    if (*fps) Lay(fpsLetters, fps, false, x, edge, v[1], n[1]);
 
     saved->Capture();
     d->GetRenderTarget(0, &was); d->GetDepthStencilSurface(&depth);
     d->SetRenderTarget(0, back); d->SetDepthStencilSurface(NULL);   // also sets the viewport to all of it
     d->SetVertexShader(NULL); d->SetPixelShader(NULL);
     d->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
-    d->SetTexture(0, digits); d->SetTexture(1, NULL);
+    d->SetTexture(1, NULL);
     static const DWORD rs[][2] = { { D3DRS_ZENABLE, 0 }, { D3DRS_ZWRITEENABLE, 0 }, { D3DRS_ALPHATESTENABLE, 0 }, { D3DRS_STENCILENABLE, 0 }, { D3DRS_SCISSORTESTENABLE, 0 },
         { D3DRS_CULLMODE, D3DCULL_NONE }, { D3DRS_FILLMODE, D3DFILL_SOLID }, { D3DRS_LIGHTING, 0 }, { D3DRS_FOGENABLE, 0 }, { D3DRS_CLIPPLANEENABLE, 0 }, { D3DRS_SRGBWRITEENABLE, 0 },
         { D3DRS_COLORWRITEENABLE, 15 }, { D3DRS_SEPARATEALPHABLENDENABLE, 0 }, { D3DRS_WRAP0, 0 },
@@ -219,7 +246,7 @@ bool DrawFps(IDirect3DDevice9* d, int value)
         { D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP }, { D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP }, { D3DSAMP_SRGBTEXTURE, 0 } };
     for (auto& s : ss) d->SetSamplerState(0, (D3DSAMPLERSTATETYPE)s[0], s[1]);
     const bool scene = SUCCEEDED(d->BeginScene());
-    d->DrawPrimitiveUP(D3DPT_TRIANGLELIST, n / 3, v, sizeof *v);
+    for (int i = 0; i < 2; i++) if (n[i]) { d->SetTexture(0, i ? fpsLetters.tex : clockLetters.tex); d->DrawPrimitiveUP(D3DPT_TRIANGLELIST, n[i] / 3, v[i], sizeof(Corner)); }
     if (scene) d->EndScene();
 
     if (was) d->SetRenderTarget(0, was);

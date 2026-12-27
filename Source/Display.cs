@@ -13,12 +13,12 @@ namespace LswLauncher
     public class DisplaySettings
     {
         public bool Enabled, BlackOut, Fill, Widescreen, LimitFps = true, ShowFps,
-            Background, Center = true, HasPosition;
+            Background, Center = true, HasPosition, ShowClock, ClockSeconds = true;
         public int Top = 1, X, Y;          // Top: 0 normal, 1 on top while playing, 2 always on top
         public int Width, Height, Mode;    // Mode: 0 borderless, 1 window, 2 fullscreen
         public bool AutoSize;              // nobody has picked a size yet, so follow the monitor
         public int Limit = 60;
-        public int FpsSize = 50;           // of the FPS counter, in percent
+        public int FpsSize = 50, ClockSize = 50;   // in percent
         public const int MinLimit = 10, MaxLimit = 1000;
         public const int MinW = 320, MinH = 240, Max = 16384;
 
@@ -30,10 +30,11 @@ namespace LswLauncher
                 Enabled = s.Get("Enabled", "1") == "1", BlackOut = s.Get("BlackOut") == "1", Fill = s.Get("Fill") == "1", Widescreen = s.Get("Widescreen") == "1",
                 Width = Num(s, "Width"), Height = Num(s, "Height"), Mode = Math.Min(Num(s, "Mode"), 2),
                 LimitFps = s.Get("LimitFps", "1") == "1", ShowFps = s.Get("ShowFps") == "1", Limit = Num(s, "FpsLimit"),
-                Background = s.Get("Background") == "1", Center = s.Get("Center", "1") == "1", Top = s.Get("Top", "1") == "2" ? 2 : s.Get("Top", "1") == "0" ? 0 : 1
+                Background = s.Get("Background") == "1", Center = s.Get("Center", "1") == "1", ShowClock = s.Get("ShowClock") == "1", ClockSeconds = s.Get("ClockSeconds", "1") == "1", Top = s.Get("Top", "1") == "2" ? 2 : s.Get("Top", "1") == "0" ? 0 : 1
             };
             int size;
             if (int.TryParse(s.Get("FpsSize"), out size)) d.FpsSize = Math.Max(0, Math.Min(100, size));
+            if (int.TryParse(s.Get("ClockSize"), out size)) d.ClockSize = Math.Max(0, Math.Min(100, size));
             d.HasPosition = int.TryParse(s.Get("X"), out d.X) & int.TryParse(s.Get("Y"), out d.Y);
             if (d.Limit == 0) d.Limit = 60;
             d.Limit = Math.Max(MinLimit, Math.Min(MaxLimit, d.Limit));
@@ -54,17 +55,19 @@ namespace LswLauncher
             s.Set("Enabled", Enabled ? "1" : "0"); if (!AutoSize) { s.Set("Width", Width.ToString()); s.Set("Height", Height.ToString()); } s.Set("Mode", Mode.ToString());
             s.Set("BlackOut", BlackOut ? "1" : "0"); s.Set("Fill", Fill ? "1" : "0"); s.Set("Widescreen", Widescreen ? "1" : "0");
             s.Set("LimitFps", LimitFps ? "1" : "0"); s.Set("FpsLimit", Limit.ToString()); s.Set("ShowFps", ShowFps ? "1" : "0"); s.Set("FpsSize", FpsSize.ToString());
+            s.Set("ShowClock", ShowClock ? "1" : "0"); s.Set("ClockSeconds", ClockSeconds ? "1" : "0"); s.Set("ClockSize", ClockSize.ToString());
             s.Set("Background", Background ? "1" : "0"); s.Set("Top", Top.ToString()); s.Set("Center", Center ? "1" : "0");
             if (HasPosition) { s.Set("X", X.ToString()); s.Set("Y", Y.ToString()); }
         }
 
         // Is there anything for the DLL to do?
-        public bool Needed { get { return Enabled || LimitFps || ShowFps; } }
+        public bool Needed { get { return Enabled || LimitFps || ShowFps || ShowClock; } }
 
         public string ForDll()
         {
             return string.Join(";", new[] { Enabled ? 1 : 0, Width, Height, Mode, BlackOut ? 1 : 0, Fill ? 1 : 0, Widescreen && !IsFourThree(Width, Height) ? 1 : 0,
-                LimitFps ? Limit : 0, ShowFps ? 1 : 0, Background ? 1 : 0, Top, Center ? 1 : 0, X, Y, FpsSize });
+                LimitFps ? Limit : 0, ShowFps ? 1 : 0, Background ? 1 : 0, Top, Center ? 1 : 0, X, Y, FpsSize,
+                !ShowClock ? 0 : ClockSeconds ? 2 : 1, ClockSize });
         }
 
         // Rounding means 1366x1024 and friends are still 4:3.
@@ -106,13 +109,13 @@ namespace LswLauncher
         readonly Session s;
         readonly DisplaySettings d;
         readonly CheckBox use = new CheckBox(), black = new CheckBox(), fill = new CheckBox(), wide = new CheckBox(),
-            limit = new CheckBox(), show = new CheckBox(),
+            limit = new CheckBox(), show = new CheckBox(), clock = new CheckBox(), seconds = new CheckBox(),
             center = new CheckBox(), back = new CheckBox(), playing = new CheckBox(), always = new CheckBox();
         readonly NumericUpDown width = new NumericUpDown(), height = new NumericUpDown(), fps = new NumericUpDown(), posX = new NumericUpDown(), posY = new NumericUpDown();
         readonly ComboBox mode = new ComboBox();
-        readonly TrackBar size = new TrackBar();
-        readonly Label sizeText = new Label();
-        readonly FlowLayoutPanel sizeRow = new FlowLayoutPanel();
+        readonly TrackBar size = new TrackBar(), clockSize = new TrackBar();
+        readonly Label sizeText = new Label(), clockText = new Label();
+        readonly FlowLayoutPanel sizeRow = new FlowLayoutPanel(), clockRow = new FlowLayoutPanel();
         readonly Timer saveSoon = new Timer { Interval = 300 };   // a slider being dragged changes many times a second
         readonly LinkLabel shape = new LinkLabel();
         readonly Label note = new Label(), wideNote = new Label(), fpsNote = new Label();
@@ -206,20 +209,21 @@ namespace LswLauncher
             Row(rates, fpsNote, u / 2);
             show.Text = "Show FPS in the top left corner";
             Row(rates, show, u / 3);
-            sizeRow.AutoSize = true; sizeRow.WrapContents = false; sizeRow.Margin = Padding.Empty;
-            size.AutoSize = false; size.Size = new Size(u * 11, u * 2); size.Margin = Padding.Empty; size.TickStyle = TickStyle.None;
-            size.Minimum = 0; size.Maximum = 100; size.SmallChange = 1; size.LargeChange = 10;
-            sizeText.AutoSize = true; sizeText.Margin = new Padding(0, 5, 0, 0);
-            sizeRow.Controls.Add(new Label { Text = "Size", AutoSize = true, Margin = new Padding(0, 5, 0, 0) });
-            sizeRow.Controls.Add(size);
-            sizeRow.Controls.Add(sizeText);
-            rates.Controls.Add(sizeRow);
+            SizeRow(sizeRow, size, sizeText, u);
+            Row(rates, new Label { Text = "Clock", AutoSize = true, Font = new Font(font, FontStyle.Bold) }, u / 2);
+            rates.Controls[rates.Controls.Count - 1].Margin = new Padding(0, u, 0, u / 2);
+            clock.Text = "Show the time in the top left corner";
+            Row(rates, clock, 0);
+            seconds.Text = "Show seconds";
+            Row(rates, seconds, u / 3);
+            SizeRow(clockRow, clockSize, clockText, u);
             Controls.Add(page);
 
             filling = true;
             use.Checked = d.Enabled; width.Value = d.Width; height.Value = d.Height; mode.SelectedIndex = d.Mode;
             black.Checked = d.BlackOut; fill.Checked = d.Fill; wide.Checked = d.Widescreen;
             limit.Checked = d.LimitFps; fps.Value = d.Limit; show.Checked = d.ShowFps; size.Value = d.FpsSize;
+            clock.Checked = d.ShowClock; seconds.Checked = d.ClockSeconds; clockSize.Value = d.ClockSize;
             center.Checked = d.Center; posX.Value = d.X; posY.Value = d.Y; back.Checked = d.Background; playing.Checked = d.Top == 1; always.Checked = d.Top == 2;
             filling = false;
             // One or the other (or neither)
@@ -227,14 +231,27 @@ namespace LswLauncher
             always.CheckedChanged += (o, e) => { if (always.Checked) playing.Checked = false; };
             center.CheckedChanged += (o, e) => { if (!center.Checked && !d.HasPosition) StartFromCenter(); };
             EventHandler ch = (o, e) => Store();
-            foreach (var c in new[] { use, black, fill, wide, limit, show, center, back, playing, always }) { c.AutoSize = true; c.CheckedChanged += ch; }
+            foreach (var c in new[] { use, black, fill, wide, limit, show, clock, seconds, center, back, playing, always }) { c.AutoSize = true; c.CheckedChanged += ch; }
             foreach (var n in new[] { width, height, fps, posX, posY }) { n.ValueChanged += ch; n.TextChanged += ch; }
             mode.SelectedIndexChanged += ch;
             size.ValueChanged += (o, e) => { d.FpsSize = size.Value; sizeText.Text = d.FpsSize + "%"; saveSoon.Stop(); saveSoon.Start(); };
+            clockSize.ValueChanged += (o, e) => { d.ClockSize = clockSize.Value; clockText.Text = d.ClockSize + "%"; saveSoon.Stop(); saveSoon.Start(); };
             saveSoon.Tick += (o, e) => { saveSoon.Stop(); Store(); };
             Disposed += (o, e) => { if (saveSoon.Enabled) { saveSoon.Stop(); try { s.Save(); } catch (IOException) { } catch (UnauthorizedAccessException) { } } };
             Resize += (o, e) => Wrap();
             UpdateHints();
+        }
+
+        void SizeRow(FlowLayoutPanel row, TrackBar bar, Label text, int u)
+        {
+            row.AutoSize = true; row.WrapContents = false; row.Margin = Padding.Empty;
+            bar.AutoSize = false; bar.Size = new Size(u * 11, u * 2); bar.Margin = Padding.Empty; bar.TickStyle = TickStyle.None;
+            bar.Minimum = 0; bar.Maximum = 100; bar.SmallChange = 1; bar.LargeChange = 10;
+            text.AutoSize = true; text.Margin = new Padding(0, 5, 0, 0);
+            row.Controls.Add(new Label { Text = "Size", AutoSize = true, Margin = new Padding(0, 5, 0, 0) });
+            row.Controls.Add(bar);
+            row.Controls.Add(text);
+            rates.Controls.Add(row);
         }
 
         static void Row(TableLayoutPanel t, Control c, int below) { c.Margin = new Padding(0, 0, 0, below); t.Controls.Add(c); }
@@ -295,7 +312,7 @@ namespace LswLauncher
             if (Typed(width) != d.Width || Typed(height) != d.Height) d.AutoSize = false;
             d.Enabled = use.Checked; d.Width = Typed(width); d.Height = Typed(height); d.Mode = mode.SelectedIndex;
             d.BlackOut = black.Checked; d.Fill = fill.Checked; d.Widescreen = wide.Checked;
-            d.LimitFps = limit.Checked; d.Limit = Typed(fps); d.ShowFps = show.Checked;
+            d.LimitFps = limit.Checked; d.Limit = Typed(fps); d.ShowFps = show.Checked; d.ShowClock = clock.Checked; d.ClockSeconds = seconds.Checked;
             d.Center = center.Checked; d.X = Typed(posX); d.Y = Typed(posY); d.Background = back.Checked; d.Top = always.Checked ? 2 : playing.Checked ? 1 : 0;
             try { s.Save(); } catch (Exception e) { MessageBox.Show(FindForm(), e.Message, App.Name, MessageBoxButtons.OK, MessageBoxIcon.Error); }
             UpdateHints();
@@ -306,6 +323,7 @@ namespace LswLauncher
             body.Enabled = use.Checked;
             fps.Enabled = limit.Checked;
             sizeRow.Visible = show.Checked; sizeText.Text = d.FpsSize + "%";
+            seconds.Visible = clockRow.Visible = clock.Checked; clockText.Text = d.ClockSize + "%";
             fpsNote.Text = !limit.Checked || d.Limit > 60 ? "The game is made for 60. Above that, it plays faster than normal."
                 : d.Limit < 60 ? "The game is made for 60. Lower looks less smooth, but plays at normal speed down to about 12."
                 : "60 is the game's normal speed.";

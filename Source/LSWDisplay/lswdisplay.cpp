@@ -1,16 +1,17 @@
-// LSWDisplay.dll - resolution, window, widescreen, frame limiter and FPS counter
+// LSWDisplay.dll - resolution, window, widescreen, frame limiter, FPS counter and clock
 // for LEGO Star Wars: The Video Game (PC)
 //
 // Loaded by the launcher before the game runs any code. Settings arrive in the LSW_DISPLAY
 // environment variable:
-//   custom;width;height;mode;black;fill;wide;limit;showfps;background;top;center;x;y;fpssize
-//   custom   1 = change the display, 0 = leave the game's own display alone (only limit and showfps are used)
+//   custom;width;height;mode;black;fill;wide;limit;showfps;background;top;center;x;y;fpssize;clock;clocksize
+//   custom   1 = change the display, 0 = leave the game's own display alone (only limit, showfps and clock are used)
 //   mode     0 borderless, 1 window, 2 fullscreen
 //   limit    frames per second, 0 = no limit
 //   background  1 = keep running while another window is in use (not in fullscreen)
 //   top      0 normal, 1 above everything only while playing, 2 always above everything
 //   center   1 = borderless picture centered, 0 = its top left corner goes at x,y on the desktop
 //   fpssize  size of the FPS counter in percent, 50 = normal
+//   clock    0 = off, 1 = hours and minutes, 2 = seconds too; clocksize is like fpssize
 // Controller settings arrive in LSW_PAD and are handled in pads.cpp.
 // LSW_AA is the amount of anti-aliasing (2, 4, 8 or 16), handled in graphics.cpp.
 // LSW_NODXDIAG = 1 skips the hardware check.
@@ -60,7 +61,7 @@
 using std::min; using std::max;
 
 enum { BORDERLESS = 0, WINDOWED = 1, FULLSCREEN = 2 };
-static struct { UINT w, h; int custom, mode, black, fill, wide, limit, showFps, background, top, center, x, y; } cfg;
+static struct { UINT w, h; int custom, mode, black, fill, wide, limit, showFps, background, top, center, x, y, clock; } cfg;
 
 static HWND  gameWnd, picture;      // picture: child window used when the rest of the screen is blacked out
 static WNDPROC gameProc;
@@ -326,16 +327,18 @@ static void HoldFrame()
     do { YieldProcessor(); QueryPerformanceCounter(&now); } while (now.QuadPart < next);
 }
 
-// ------------------------------------------------------------- FPS counter
+// ------------------------------------------------------- FPS counter and clock
 
-// Only for when the game's own font can't be read (see DrawFps in graphics.cpp).
-// Digits are drawn as small filled rectangles with Clear(), so no textures, shaders or render
+// Only for when the game's own font can't be read (see DrawCorner in graphics.cpp).
+// Characters are drawn as small filled rectangles with Clear(), so no textures, shaders or render
 // states of the game are touched and there is nothing to recreate when the device resets.
-static void DrawNumber(IDirect3DDevice9* d, int value)
+static void DrawPlain(IDirect3DDevice9* d, const char* clock, const char* fps)
 {
-    static const BYTE font[10][7] = {           // 5 wide, 7 tall, top row first
+    static const char known[] = "0123456789:APM";
+    static const BYTE font[14][7] = {           // 5 wide, 7 tall, top row first
         { 14,17,19,21,25,17,14 }, { 4,12,4,4,4,4,14 }, { 14,17,1,2,4,8,31 }, { 31,2,4,2,1,17,14 }, { 2,6,10,18,31,2,2 },
-        { 31,16,30,1,1,17,14 }, { 6,8,16,30,17,17,14 }, { 31,1,2,4,8,8,8 }, { 14,17,17,14,17,17,14 }, { 14,17,17,15,1,2,12 } };
+        { 31,16,30,1,1,17,14 }, { 6,8,16,30,17,17,14 }, { 31,1,2,4,8,8,8 }, { 14,17,17,14,17,17,14 }, { 14,17,17,15,1,2,12 },
+        { 0,4,4,0,4,4,0 }, { 14,17,17,31,17,17,17 }, { 30,17,17,30,16,16,16 }, { 17,27,21,21,17,17,17 } };
     IDirect3DSurface9 *back = NULL, *was = NULL;
     if (FAILED(GetRealBack(d, &back))) return;
     d->GetRenderTarget(0, &was);
@@ -347,20 +350,27 @@ static void DrawNumber(IDirect3DDevice9* d, int value)
     d->SetViewport(&full);
     if (scissorOn) d->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 
-    const int px = max(1, (int)((max(2, (int)(desc.Height + 200) / 400) + 1) * FpsScale() / 2)), edge = max(1, px / 2);
-    D3DRECT text[256], outline[256]; int n = 0;
-    char digits[12]; sprintf(digits, "%d", value);
-    for (int c = 0; digits[c]; c++)
-        for (int y = 0; y < 7; y++)
-            for (int x = 0; x < 5 && n < 256; x++)
-            {
-                BYTE row = font[digits[c] - '0'][y];
-                if (!(row >> (4 - x) & 1)) continue;
-                int from = x; while (x < 4 && (row >> (3 - x) & 1)) x++;   // one rectangle per run
-                int left = px * (3 + c * 6 + from), top = px * (3 + y), right = px * (3 + c * 6 + x + 1);
-                text[n] = { left, top, right, top + px };
-                outline[n++] = { left - edge, top - edge, right + edge, top + px + edge };
-            }
+    static D3DRECT text[512], outline[512]; int n = 0, at = 0;
+    for (int part = 0; part < 2; part++)
+    {
+        const char* s = part ? fps : clock;
+        const int px = max(1, (int)((max(2, (int)(desc.Height + 200) / 400) + 1) * TextScale(part ? fpsSize : clockSize) / 2)), edge = max(1, px / 2);
+        for (; *s; s++, at += px * 6)
+        {
+            const char* k = strchr(known, *s); if (!k) continue;
+            for (int y = 0; y < 7; y++)
+                for (int x = 0; x < 5 && n < 512; x++)
+                {
+                    BYTE row = font[k - known][y];
+                    if (!(row >> (4 - x) & 1)) continue;
+                    int from = x; while (x < 4 && (row >> (3 - x) & 1)) x++;   // one rectangle per run
+                    int left = at + px * (3 + from), top = px * (3 + y), right = at + px * (3 + x + 1);
+                    text[n] = { left, top, right, top + px };
+                    outline[n++] = { left - edge, top - edge, right + edge, top + px + edge };
+                }
+        }
+        if (at) at += px * 12;
+    }
     d->Clear(n, outline, D3DCLEAR_TARGET, 0xFF000000, 1, 0);
     d->Clear(n, text, D3DCLEAR_TARGET, 0xFFFEBE00, 1, 0);
 
@@ -371,7 +381,19 @@ static void DrawNumber(IDirect3DDevice9* d, int value)
     back->Release();
 }
 
-static void CountFrame(IDirect3DDevice9* d)
+// The time of day, in 12 or 24 hours as set in Windows.
+static void ReadClock(char* out)
+{
+    static char full[4];
+    if (!full[0] && !GetLocaleInfoA(LOCALE_USER_DEFAULT, LOCALE_ITIME, full, sizeof full)) full[0] = '1';
+    SYSTEMTIME t; GetLocalTime(&t);
+    const bool h24 = full[0] == '1';
+    out += sprintf(out, h24 ? "%02d:%02d" : "%d:%02d", h24 ? t.wHour : (t.wHour + 11) % 12 + 1, t.wMinute);
+    if (cfg.clock == 2) out += sprintf(out, ":%02d", t.wSecond);
+    if (!h24) strcpy(out, t.wHour < 12 ? " AM" : " PM");
+}
+
+static void ShowCorner(IDirect3DDevice9* d)
 {
     static LARGE_INTEGER freq, start, now;
     static int frames, shown = -1;
@@ -384,7 +406,10 @@ static void CountFrame(IDirect3DDevice9* d)
         shown = (int)((frames * freq.QuadPart + took / 2) / took);
         start = now; frames = 0;
     }
-    if (shown >= 0 && !DrawFps(d, shown)) DrawNumber(d, shown);
+    char fps[12] = "", clock[16] = "";
+    if (cfg.showFps && shown >= 0) sprintf(fps, "%d", shown);
+    if (cfg.clock) ReadClock(clock);
+    if ((fps[0] || clock[0]) && !DrawCorner(d, clock, fps)) DrawPlain(d, clock, fps);
 }
 
 // ---------------------------------------------------------------- Direct3D
@@ -442,7 +467,7 @@ static HRESULT WINAPI MyPresent(IDirect3DDevice9* d, const RECT* a, const RECT* 
     static bool first = true;
     if (first) { first = false; Log("first frame shown"); }
     ShowBigPicture(d);
-    if (cfg.showFps) CountFrame(d);
+    if (cfg.showFps || cfg.clock) ShowCorner(d);
     if (cfg.limit && !vsyncLimits) HoldFrame();
     return realPresent(d, a, b, w, r);
 }
@@ -630,9 +655,9 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID)
     char s[256] = "";
     GetEnvironmentVariableA("LSW_DISPLAY", s, sizeof s);
     if (!s[0]) return TRUE;                                       // opened by the launcher for its Controller tab
-    if (sscanf(s, "%d;%u;%u;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", &cfg.custom, &cfg.w, &cfg.h, &cfg.mode, &cfg.black, &cfg.fill, &cfg.wide, &cfg.limit, &cfg.showFps,
-               &cfg.background, &cfg.top, &cfg.center, &cfg.x, &cfg.y, &fpsSize) != 15 ||
-        fpsSize < 0 || fpsSize > 100 ||
+    if (sscanf(s, "%d;%u;%u;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", &cfg.custom, &cfg.w, &cfg.h, &cfg.mode, &cfg.black, &cfg.fill, &cfg.wide, &cfg.limit, &cfg.showFps,
+               &cfg.background, &cfg.top, &cfg.center, &cfg.x, &cfg.y, &fpsSize, &cfg.clock, &clockSize) != 17 ||
+        fpsSize < 0 || fpsSize > 100 || clockSize < 0 || clockSize > 100 ||
         cfg.limit < 0 || cfg.limit > 1000 ||
         cfg.w < 320 || cfg.h < 240 || cfg.w > 16384 || cfg.h > 16384) return FALSE;
     char pads[64] = "";
@@ -653,7 +678,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID)
     if (!create || MH_Initialize() != MH_OK) return FALSE;
     if (cfg.custom) UseRealPixels();
     Hook(create, (void*)MyCreate9, (void**)&realCreate9);
-    Log("LSWDisplay 1.1: %s", s);
+    Log("LSWDisplay 1.2: %s", s);
     if (cfg.custom) Hook((void*)GetProcAddress(GetModuleHandleA("user32.dll"), "SetCursor"), (void*)MySetCursor, (void**)&realSetCursor);
     if (dx[0] == '1')
     {
