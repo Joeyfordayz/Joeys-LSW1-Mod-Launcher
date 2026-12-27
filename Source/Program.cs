@@ -9,7 +9,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Joey's LSW1 Mod Launcher")]
 [assembly: AssemblyProduct("Joey's LSW1 Mod Launcher")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5")]
 
 namespace LswLauncher
@@ -234,8 +234,11 @@ namespace LswLauncher
                     if (!s.UpToDate(job) && !s.Apply(job, null, out log, out warn)) return 1;
                     return s.StartGame(plain, f => MessageBox.Show(Session.FailText(f), App.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) ? 0 : 1;
                 }
+                if (!OneWindow.Mine(has("-updated"))) return 0;
                 Updater.CleanUp(s.AppDir);
-                Application.Run(new MainForm(s, has("-updated")));
+                var window = new MainForm(s, has("-updated"));
+                OneWindow.Listen(window);
+                Application.Run(window);
                 return 0;
             }
             catch (Exception e)
