@@ -148,6 +148,7 @@ namespace LswLauncher
             strip.Controls.Add(Tab("Display", display, false));
             pads = new ControllerPanel(s, Font);
             strip.Controls.Add(Tab("Controller", pads, false));
+            strip.Controls.Add(new VolumePanel(s, Font, tips));
             var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
             body.Paint += (o, e) => ControlPaint.DrawBorder(e.Graphics, body.ClientRectangle, SystemColors.ControlDark, ButtonBorderStyle.Solid);
             body.Controls.Add(split);

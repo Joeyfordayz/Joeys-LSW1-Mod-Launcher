@@ -9,7 +9,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Joey's LSW1 Mod Launcher")]
 [assembly: AssemblyProduct("Joey's LSW1 Mod Launcher")]
-[assembly: AssemblyVersion("1.2.1.0")]
+[assembly: AssemblyVersion("1.2.2.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5")]
 
 namespace LswLauncher
@@ -35,6 +35,7 @@ namespace LswLauncher
         public Dictionary<string, Dictionary<string, string>> Values = new Dictionary<string, Dictionary<string, string>>();
         public bool CloseAfterLaunch, QuickRestart, CheckUpdates = true;
         public string SkipVersion = "";
+        public int Volume = -1;            // of the game, in percent. -1: never changed, so Windows decides
         public DisplaySettings Display;
         public ControllerSettings Controller;
         public InputDisplaySettings Input;
@@ -52,6 +53,7 @@ namespace LswLauncher
             QuickRestart = g.Get("QuickRestart") == "1";
             CheckUpdates = g.Get("CheckUpdates", "1") == "1";
             SkipVersion = g.Get("SkipVersion");
+            int volume; if (int.TryParse(g.Get("Volume"), out volume) && volume >= 0 && volume <= 100) Volume = volume;
             Display = DisplaySettings.Load(ini.One("Display"));
             Controller = ControllerSettings.Load(ini.One("Controller"));
             Input = InputDisplaySettings.Load(ini.One("InputDisplay"));
@@ -100,6 +102,7 @@ namespace LswLauncher
             g.Set("CloseAfterLaunch", CloseAfterLaunch ? "1" : "0");
             g.Set("QuickRestart", QuickRestart ? "1" : "0");
             g.Set("CheckUpdates", CheckUpdates ? "1" : "0");
+            if (Volume >= 0) g.Set("Volume", Volume.ToString());
             if (SkipVersion.Length > 0) g.Set("SkipVersion", SkipVersion);
             foreach (var m in AllMods)
             {
@@ -185,11 +188,12 @@ namespace LswLauncher
                 core |= on;
                 Environment.SetEnvironmentVariable(o.Variable, on ? o.Setting.Length > 0 ? Values[m.Id][o.Setting] : o.Value : null);
             }
-            if ((Display.Needed || Controller.Enabled || core) && !vanilla)
+            if ((Display.Needed || Controller.Enabled || core || Volume >= 0) && !vanilla)
             {
                 dlls.Insert(0, Path.Combine(AppDir, "Core", "LSWDisplay.dll"));
                 Environment.SetEnvironmentVariable("LSW_DISPLAY", Display.ForDll());   // the game inherits these
                 Environment.SetEnvironmentVariable("LSW_PAD", Controller.ForDll());
+                Environment.SetEnvironmentVariable("LSW_VOLUME", Volume >= 0 ? Volume.ToString() : null);
                 Environment.SetEnvironmentVariable("LSW_DISPLAY_LOG", Path.Combine(DataDir, "display.log"));
             }
             try { return GameStarter.Start(Engine.Exe, dlls, continueWithout) != 0; }

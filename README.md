@@ -6,18 +6,22 @@ A mod launcher for **LEGO Star Wars: The Video Game** (PC, 2005). Tick the mods 
 
 ## Setup
 
-1. Download the zip from the link above and extract the whole folder anywhere, such as Documents.
-2. Run `Joeys LSW1 Mod Launcher.exe`.
-3. Windows may show a blue **"Windows protected your PC"** screen when you open it. Click **More info**, then **Run anyway**. See below for why.
-4. The first time, Windows may also ask for permission to make changes. The launcher patches the game so it can use up to 4 GB of memory, and keeps a backup.
+1. Download the zip from the link above.
+2. Before extracting it, right-click the zip and choose **Properties**. Tick **Unblock** and click **Apply**.
+
+   <img src="Images/unblock.png" alt="The zip's Properties window, with Unblock ticked and Apply circled" width="320">
+
+3. Extract the whole folder anywhere, such as Documents.
+4. Run `Joeys LSW1 Mod Launcher.exe`.
+5. The first time, Windows may ask for permission to make changes. The launcher patches the game so it can use up to 4 GB of memory, and keeps a backup.
 
 You need your own installed copy of the game, **updated to version 1.0.0.2**. No game files are included.
 
-### Why Windows shows a warning
+### If Windows says "Windows protected your PC"
 
-Extracting the zip works like normal. The warning only comes up when you open the launcher, because it's a new program that Windows doesn't recognize yet. It usually shows if you extracted the zip with Windows itself, and not with 7-Zip.
+This shows up if you skipped step 2, because the launcher is a new program that Windows doesn't recognize yet. Click **More info**, then **Run anyway**.
 
-To skip it, right-click the zip **before** you extract it, choose **Properties**, tick **Unblock** and click OK. Only do this, or click Run anyway, if you downloaded the zip from this page. All of the launcher's source code is in the [Source](Source) folder if you want to check it or build it yourself.
+Only unblock it or run it if you downloaded it from this page. All of the code is in the [Source](Source) folder if you want to check it or build it yourself.
 
 ## What it does
 
@@ -34,7 +38,8 @@ To skip it, right-click the zip **before** you extract it, choose **Properties**
 - Any resolution, in a borderless window, normal window or fullscreen
 - Widescreen fix
 - Framerate limit and an FPS counter in the game's own lettering
-- A clock in the corner of the screen
+- A game volume slider that works while you play
+- A clock in the corner of the screen, and a choice of colors for both
 
 **Controllers**
 - Xbox, PlayStation, GameCube and most others

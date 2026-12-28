@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -10,9 +11,29 @@ using System.Windows.Forms;
 
 namespace LswLauncher
 {
+    // The color of the FPS counter or the clock
+    public class TextColor
+    {
+        public static readonly string[] Names = { "Iconic LSW1 Orange", "Iconic LSW1 Blue", "Custom" };
+        public int Pick;                                         // which of those
+        public Color Custom = Color.White;                       // remembered while another one is picked
+        public Color Shown { get { return Pick == 0 ? Color.FromArgb(0xFE, 0xBE, 0x00) : Pick == 1 ? Color.FromArgb(0x00, 0x7E, 0xFE) : Custom; } }   // the game's status screen and pause menu
+        public int ForDll { get { return Shown.ToArgb() & 0xFFFFFF; } }
+
+        public static TextColor Load(IniSection s, string key)
+        {
+            var c = new TextColor(); int n;
+            if (int.TryParse(s.Get(key), out n) && n >= 0 && n < Names.Length) c.Pick = n;
+            if (int.TryParse(s.Get(key + "Custom"), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out n)) c.Custom = Color.FromArgb(255, Color.FromArgb(n));
+            return c;
+        }
+        public void Save(IniSection s, string key) { s.Set(key, Pick.ToString()); s.Set(key + "Custom", (Custom.ToArgb() & 0xFFFFFF).ToString("X6")); }
+    }
+
     public class DisplaySettings
     {
-        public bool Enabled, BlackOut, Fill, Widescreen, LimitFps = true, ShowFps,
+        public TextColor FpsColor = new TextColor(), ClockColor = new TextColor();
+        public bool Enabled, BlackOut, Fill, Widescreen, LimitFps = true, ShowFps = true,
             Background, Center = true, HasPosition, ShowClock, ClockSeconds = true;
         public int Top = 1, X, Y;          // Top: 0 normal, 1 on top while playing, 2 always on top
         public int Width, Height, Mode;    // Mode: 0 borderless, 1 window, 2 fullscreen
@@ -29,7 +50,7 @@ namespace LswLauncher
             {
                 Enabled = s.Get("Enabled", "1") == "1", BlackOut = s.Get("BlackOut") == "1", Fill = s.Get("Fill") == "1", Widescreen = s.Get("Widescreen") == "1",
                 Width = Num(s, "Width"), Height = Num(s, "Height"), Mode = Math.Min(Num(s, "Mode"), 2),
-                LimitFps = s.Get("LimitFps", "1") == "1", ShowFps = s.Get("ShowFps") == "1", Limit = Num(s, "FpsLimit"),
+                LimitFps = s.Get("LimitFps", "1") == "1", ShowFps = s.Get("ShowFps", "1") == "1", FpsColor = TextColor.Load(s, "FpsColor"), ClockColor = TextColor.Load(s, "ClockColor"), Limit = Num(s, "FpsLimit"),
                 Background = s.Get("Background") == "1", Center = s.Get("Center", "1") == "1", ShowClock = s.Get("ShowClock") == "1", ClockSeconds = s.Get("ClockSeconds", "1") == "1", Top = s.Get("Top", "1") == "2" ? 2 : s.Get("Top", "1") == "0" ? 0 : 1
             };
             int size;
@@ -56,6 +77,7 @@ namespace LswLauncher
             s.Set("BlackOut", BlackOut ? "1" : "0"); s.Set("Fill", Fill ? "1" : "0"); s.Set("Widescreen", Widescreen ? "1" : "0");
             s.Set("LimitFps", LimitFps ? "1" : "0"); s.Set("FpsLimit", Limit.ToString()); s.Set("ShowFps", ShowFps ? "1" : "0"); s.Set("FpsSize", FpsSize.ToString());
             s.Set("ShowClock", ShowClock ? "1" : "0"); s.Set("ClockSeconds", ClockSeconds ? "1" : "0"); s.Set("ClockSize", ClockSize.ToString());
+            FpsColor.Save(s, "FpsColor"); ClockColor.Save(s, "ClockColor");
             s.Set("Background", Background ? "1" : "0"); s.Set("Top", Top.ToString()); s.Set("Center", Center ? "1" : "0");
             if (HasPosition) { s.Set("X", X.ToString()); s.Set("Y", Y.ToString()); }
         }
@@ -67,7 +89,7 @@ namespace LswLauncher
         {
             return string.Join(";", new[] { Enabled ? 1 : 0, Width, Height, Mode, BlackOut ? 1 : 0, Fill ? 1 : 0, Widescreen && !IsFourThree(Width, Height) ? 1 : 0,
                 LimitFps ? Limit : 0, ShowFps ? 1 : 0, Background ? 1 : 0, Top, Center ? 1 : 0, X, Y, FpsSize,
-                !ShowClock ? 0 : ClockSeconds ? 2 : 1, ClockSize });
+                !ShowClock ? 0 : ClockSeconds ? 2 : 1, ClockSize, FpsColor.ForDll, ClockColor.ForDll });
         }
 
         // Rounding means 1366x1024 and friends are still 4:3.
@@ -115,7 +137,7 @@ namespace LswLauncher
         readonly ComboBox mode = new ComboBox();
         readonly TrackBar size = new TrackBar(), clockSize = new TrackBar();
         readonly Label sizeText = new Label(), clockText = new Label();
-        readonly FlowLayoutPanel sizeRow = new FlowLayoutPanel(), clockRow = new FlowLayoutPanel();
+        readonly FlowLayoutPanel sizeRow = new FlowLayoutPanel(), clockRow = new FlowLayoutPanel(), colorRow = new FlowLayoutPanel(), clockColorRow = new FlowLayoutPanel();
         readonly Timer saveSoon = new Timer { Interval = 300 };   // a slider being dragged changes many times a second
         readonly LinkLabel shape = new LinkLabel();
         readonly Label note = new Label(), wideNote = new Label(), fpsNote = new Label();
@@ -209,6 +231,7 @@ namespace LswLauncher
             Row(rates, fpsNote, u / 2);
             show.Text = "Show FPS in the top left corner";
             Row(rates, show, u / 3);
+            ColorRow(colorRow, d.FpsColor, u);
             SizeRow(sizeRow, size, sizeText, u);
             Row(rates, new Label { Text = "Clock", AutoSize = true, Font = new Font(font, FontStyle.Bold) }, u / 2);
             rates.Controls[rates.Controls.Count - 1].Margin = new Padding(0, u, 0, u / 2);
@@ -216,6 +239,7 @@ namespace LswLauncher
             Row(rates, clock, 0);
             seconds.Text = "Show seconds";
             Row(rates, seconds, u / 3);
+            ColorRow(clockColorRow, d.ClockColor, u);
             SizeRow(clockRow, clockSize, clockText, u);
             Controls.Add(page);
 
@@ -251,6 +275,27 @@ namespace LswLauncher
             row.Controls.Add(new Label { Text = "Size", AutoSize = true, Margin = new Padding(0, 5, 0, 0) });
             row.Controls.Add(bar);
             row.Controls.Add(text);
+            rates.Controls.Add(row);
+        }
+
+        void ColorRow(FlowLayoutPanel row, TextColor c, int u)
+        {
+            row.AutoSize = true; row.WrapContents = false; row.Margin = new Padding(0, 0, 0, u / 3);
+            var pick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = u * 11, Margin = new Padding(3, 2, u / 2, 4) };
+            pick.Items.AddRange(TextColor.Names); pick.SelectedIndex = c.Pick;
+            var choose = new Button { Text = "Choose...", Size = new Size(u * 6, u * 2 - 3), FlatStyle = FlatStyle.Flat, Margin = Padding.Empty, UseVisualStyleBackColor = false };
+            choose.FlatAppearance.BorderColor = SystemColors.ControlDark;
+            Action look = () => { choose.Visible = c.Pick == 2; choose.BackColor = c.Custom; choose.ForeColor = c.Custom.GetBrightness() > 0.5f ? Color.Black : Color.White; };
+            look();
+            pick.SelectedIndexChanged += (o, e) => { c.Pick = pick.SelectedIndex; look(); Store(); };
+            choose.Click += (o, e) =>
+            {
+                using (var box = new ColorDialog { Color = c.Custom, FullOpen = true }) if (box.ShowDialog(FindForm()) != DialogResult.OK) return; else c.Custom = box.Color;
+                look(); Store();
+            };
+            row.Controls.Add(new Label { Text = "Color", AutoSize = true, Margin = new Padding(0, 6, 0, 0) });
+            row.Controls.Add(pick);
+            row.Controls.Add(choose);
             rates.Controls.Add(row);
         }
 
@@ -322,11 +367,14 @@ namespace LswLauncher
         {
             body.Enabled = use.Checked;
             fps.Enabled = limit.Checked;
-            sizeRow.Visible = show.Checked; sizeText.Text = d.FpsSize + "%";
-            seconds.Visible = clockRow.Visible = clock.Checked; clockText.Text = d.ClockSize + "%";
-            fpsNote.Text = !limit.Checked || d.Limit > 60 ? "The game is made for 60. Above that, it plays faster than normal."
-                : d.Limit < 60 ? "The game is made for 60. Lower looks less smooth, but plays at normal speed down to about 12."
-                : "60 is the game's normal speed.";
+            sizeRow.Visible = colorRow.Visible = show.Checked; sizeText.Text = d.FpsSize + "%";
+            seconds.Visible = clockRow.Visible = clockColorRow.Visible = clock.Checked; clockText.Text = d.ClockSize + "%";
+            int most = limit.Checked ? d.Limit : int.MaxValue;
+            fpsNote.Text = most < 60 ? "The game is most stable at 60. Lower is choppier and less smooth but still plays fine."
+                : most == 60 ? "60 is the game's normal and most stable framerate."
+                : most <= 100 ? "The game and physics are stable enough up until 100, and game loads are much faster."
+                : "Not recommended higher than 100. Physics might break and the game could be unstable.";
+            fpsNote.ForeColor = most == 60 ? Color.FromArgb(0, 128, 0) : SystemColors.GrayText;
             black.Enabled = fill.Enabled = center.Enabled = mode.SelectedIndex == 0;
             position.Enabled = center.Enabled && !center.Checked;
             playing.Enabled = always.Enabled = back.Enabled = mode.SelectedIndex != 2;

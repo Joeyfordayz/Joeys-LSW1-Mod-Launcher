@@ -3,7 +3,7 @@
 //
 // Loaded by the launcher before the game runs any code. Settings arrive in the LSW_DISPLAY
 // environment variable:
-//   custom;width;height;mode;black;fill;wide;limit;showfps;background;top;center;x;y;fpssize;clock;clocksize
+//   custom;width;height;mode;black;fill;wide;limit;showfps;background;top;center;x;y;fpssize;clock;clocksize;fpscolor;clockcolor
 //   custom   1 = change the display, 0 = leave the game's own display alone (only limit, showfps and clock are used)
 //   mode     0 borderless, 1 window, 2 fullscreen
 //   limit    frames per second, 0 = no limit
@@ -12,8 +12,10 @@
 //   center   1 = borderless picture centered, 0 = its top left corner goes at x,y on the desktop
 //   fpssize  size of the FPS counter in percent, 50 = normal
 //   clock    0 = off, 1 = hours and minutes, 2 = seconds too; clocksize is like fpssize
+//   fpscolor, clockcolor  0xRRGGBB as a decimal number
 // Controller settings arrive in LSW_PAD and are handled in pads.cpp.
 // LSW_AA is the amount of anti-aliasing (2, 4, 8 or 16), handled in graphics.cpp.
+// LSW_VOLUME is the game's volume, handled in volume.cpp.
 // LSW_NODXDIAG = 1 skips the hardware check.
 //
 // HOW IT WORKS
@@ -350,7 +352,7 @@ static void DrawPlain(IDirect3DDevice9* d, const char* clock, const char* fps)
     d->SetViewport(&full);
     if (scissorOn) d->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 
-    static D3DRECT text[512], outline[512]; int n = 0, at = 0;
+    static D3DRECT text[512], outline[512]; int n = 0, at = 0, first = 0;
     for (int part = 0; part < 2; part++)
     {
         const char* s = part ? fps : clock;
@@ -370,9 +372,11 @@ static void DrawPlain(IDirect3DDevice9* d, const char* clock, const char* fps)
                 }
         }
         if (at) at += px * 12;
+        if (!part) first = n;                                     // the rest is the FPS counter
     }
-    d->Clear(n, outline, D3DCLEAR_TARGET, 0xFF000000, 1, 0);
-    d->Clear(n, text, D3DCLEAR_TARGET, 0xFFFEBE00, 1, 0);
+    if (n) d->Clear(n, outline, D3DCLEAR_TARGET, 0xFF000000, 1, 0);   // with no rectangles it would clear everything
+    if (first) d->Clear(first, text, D3DCLEAR_TARGET, 0xFF000000 | clockColor, 1, 0);
+    if (n > first) d->Clear(n - first, text + first, D3DCLEAR_TARGET, 0xFF000000 | fpsColor, 1, 0);
 
     if (was && was != back) d->SetRenderTarget(0, was);
     d->SetViewport(&view); d->SetScissorRect(&scissor);
@@ -655,9 +659,9 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID)
     char s[256] = "";
     GetEnvironmentVariableA("LSW_DISPLAY", s, sizeof s);
     if (!s[0]) return TRUE;                                       // opened by the launcher for its Controller tab
-    if (sscanf(s, "%d;%u;%u;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", &cfg.custom, &cfg.w, &cfg.h, &cfg.mode, &cfg.black, &cfg.fill, &cfg.wide, &cfg.limit, &cfg.showFps,
-               &cfg.background, &cfg.top, &cfg.center, &cfg.x, &cfg.y, &fpsSize, &cfg.clock, &clockSize) != 17 ||
-        fpsSize < 0 || fpsSize > 100 || clockSize < 0 || clockSize > 100 ||
+    if (sscanf(s, "%d;%u;%u;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%lu;%lu", &cfg.custom, &cfg.w, &cfg.h, &cfg.mode, &cfg.black, &cfg.fill, &cfg.wide, &cfg.limit, &cfg.showFps,
+               &cfg.background, &cfg.top, &cfg.center, &cfg.x, &cfg.y, &fpsSize, &cfg.clock, &clockSize, &fpsColor, &clockColor) != 19 ||
+        fpsSize < 0 || fpsSize > 100 || clockSize < 0 || clockSize > 100 || fpsColor > 0xFFFFFF || clockColor > 0xFFFFFF ||
         cfg.limit < 0 || cfg.limit > 1000 ||
         cfg.w < 320 || cfg.h < 240 || cfg.w > 16384 || cfg.h > 16384) return FALSE;
     char pads[64] = "";
@@ -678,7 +682,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID)
     if (!create || MH_Initialize() != MH_OK) return FALSE;
     if (cfg.custom) UseRealPixels();
     Hook(create, (void*)MyCreate9, (void**)&realCreate9);
-    Log("LSWDisplay 1.2.1: %s", s);
+    Log("LSWDisplay 1.2.2: %s", s);
     if (cfg.custom) Hook((void*)GetProcAddress(GetModuleHandleA("user32.dll"), "SetCursor"), (void*)MySetCursor, (void**)&realSetCursor);
     if (dx[0] == '1')
     {
@@ -688,6 +692,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID)
         Log(realCoCreate ? "DxDiag: will be skipped" : "DxDiag: couldn't be turned off");
     }
     if (padCfg.on) PadsShare();
+    VolumeStart();
     HookSoundAndInput();
     return realCreate9 != NULL;
 }

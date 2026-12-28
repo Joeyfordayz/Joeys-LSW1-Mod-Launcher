@@ -26,6 +26,7 @@ static IDirect3DDevice9* device;            // the one the big picture belongs t
 static IDirect3DSurface9 *big, *bigDepth, *step[2];
 static int steps;
 int fpsSize = 50, clockSize = 50;
+DWORD fpsColor = 0xFEBE00, clockColor = 0xFEBE00;
 float TextScale(int size) { return size < 50 ? 0.4f + size * 0.012f : size / 50.0f; }   // 0% is still readable
 int aaSamples;                              // 0, 2, 4, 8 or 16
 
@@ -105,7 +106,7 @@ void ShowBigPicture(IDirect3DDevice9* d)
 }
 
 // ------------------------------------------------------- FPS counter and clock
-// The characters come from the game's own font picture, read from the player's game folder. White there, orange here.
+// The characters come from the game's own font picture, read from the player's game folder. White there, any color here.
 
 enum { SHEET_W = 512, SHEET_H = 1024, SHEET_USED = 360, ROW_H = 43, CAP_H = 36, DIGITS_TOP = 247, CHARS = 14 };
 static WORD sheet[SHEET_USED][SHEET_W];                                          // 4 bits each: alpha, red, green, blue
@@ -149,7 +150,7 @@ static bool ReadFont()
 }
 
 // Shrinks the characters to the exact size they're shown at, so they stay sharp.
-static bool MakeLetters(Letters& f, IDirect3DDevice9* d, int screenH, int size)
+static bool MakeLetters(Letters& f, IDirect3DDevice9* d, int screenH, int size, DWORD color)
 {
     if (f.tex && f.height == screenH) return true;
     Drop(f.tex);
@@ -177,7 +178,8 @@ static bool MakeLetters(Letters& f, IDirect3DDevice9* d, int screenH, int size)
                 alpha += a; light += a * (p >> 4 & 15) / 15.0f;
             }
             alpha *= k * k; light *= k * k;
-            const DWORD a = (DWORD)(min(1.0f, alpha) * 255 + 0.5f), r = (DWORD)(min(1.0f, light) * 0xFE + 0.5f), g = (DWORD)(min(1.0f, light) * 0xBE + 0.5f), b = 0;
+            light = min(1.0f, light);
+            const DWORD a = (DWORD)(min(1.0f, alpha) * 255 + 0.5f), r = (DWORD)(light * (color >> 16 & 255) + 0.5f), g = (DWORD)(light * (color >> 8 & 255) + 0.5f), b = (DWORD)(light * (color & 255) + 0.5f);
             ((DWORD*)((BYTE*)l.pBits + y * l.Pitch))[left + x] = a << 24 | r << 16 | g << 8 | b;   // already multiplied by alpha
         }
     }
@@ -217,7 +219,7 @@ bool DrawCorner(IDirect3DDevice9* d, const char* clock, const char* fps)
     IDirect3DSurface9 *back = NULL, *was = NULL, *depth = NULL;
     if (FAILED(GetRealBack(d, &back))) return false;
     D3DSURFACE_DESC desc; back->GetDesc(&desc);
-    if ((*clock && !MakeLetters(clockLetters, d, desc.Height, clockSize)) || (*fps && !MakeLetters(fpsLetters, d, desc.Height, fpsSize))
+    if ((*clock && !MakeLetters(clockLetters, d, desc.Height, clockSize, clockColor)) || (*fps && !MakeLetters(fpsLetters, d, desc.Height, fpsSize, fpsColor))
         || (!saved && FAILED(d->CreateStateBlock(D3DSBT_ALL, &saved)))) { back->Release(); return false; }
 
     static Corner v[2][MAX_TEXT * 6];

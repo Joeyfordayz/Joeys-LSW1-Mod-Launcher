@@ -26,9 +26,13 @@ void PadsHookGame();                                           // automatic layo
 bool PadsEnumerate(LPDIENUMDEVICESCALLBACKA cb, void* ref);
 IDirectInputDevice8A* PadsDevice(int player);
 
+// ---- volume.cpp
+void VolumeStart();
+
 // ---- graphics.cpp
 struct IDirect3DDevice9; struct IDirect3DSurface9; struct _D3DPRESENT_PARAMETERS_;
 extern int fpsSize, clockSize;                                 // in percent, 50 = normal
+extern DWORD fpsColor, clockColor;                             // 0xRRGGBB
 float TextScale(int size);
 extern int aaSamples;                                          // 0 = no anti-aliasing
 void StartBigPicture(IDirect3DDevice9* d, _D3DPRESENT_PARAMETERS_* pp);
