@@ -15,6 +15,7 @@
 //   DirectInput with the layouts in controllers.txt (the community SDL_GameControllerDB), and Nintendo's
 //   GameCube adapter through WinUSB. The game only ever sees two well-behaved pads that are always there.
 //   The first controller is player 1, unless another one is used first. Player 2 joins by pressing a button.
+//   Controllers on the same GameCube adapter always go by its slots: the lowest one is player 1.
 //
 //   Automatic layout: the pad is added to the game's own controller record right after the game fills it from
 //   the keyboard (0x005023F0), so nothing needs binding and the keyboard keeps working.
@@ -55,16 +56,80 @@ struct Source
     float cx, cy; bool centered;                                // resting position
     float rcx, rcy, rreach;                                     // the same for the right stick, only used for input displays
     int kind;                                                   // 0 Xbox, 1 PlayStation, 2 GameCube
+    int cal;                                                    // which calibration it has, -1 none
 };
 enum { XPADS = 0, DPADS = 4, GPADS = 12, SOURCES = 16 };
 static Source src[SOURCES];
 static int player[2] = { -1, -1 };
+// Where a controller is plugged in. The same group: slots of one adapter. sure: only there when a controller really is.
+struct Where { DWORD group; int slot; bool sure; char key[24]; };   // key: what its calibration is kept under
+static Where where[SOURCES];
 static CRITICAL_SECTION lock;
 static HMODULE me;
 
 // ------------------------------------------------------------------ sticks
 
 static float Clamp1(float v) { return max(-1.0f, min(1.0f, v)); }
+
+// Calibration: where the stick rests, then from up and going clockwise either where it is in each of eight notches,
+// or for a round stick how far it goes in those eight directions.
+struct Calibration { char key[24]; bool round; float v[18]; };
+static Calibration cals[16];
+static int calCount;
+
+// "GC1:cx,cy,x,y,...;GC2:..." in thousandths. Anything odd is left out.
+void PadsCalibrate(const char* text)
+{
+    calCount = 0;
+    while (text && *text && calCount < 16)
+    {
+        Calibration c = {}; int n = 0; const char* at = strchr(text, ':');
+        if (!at || at - text >= (int)sizeof c.key) break;
+        memcpy(c.key, text, at - text);
+        for (; n < 18 && (*at == ':' || *at == ','); n++) { char* end; c.v[n] = strtol(at + 1, &end, 10) / 1000.0f; at = end; }
+        c.round = n == 10;
+        for (int i = 2; c.round && i < 10; i++) if (c.v[i] < 0.3f) n = 0;
+        bool ok = n == 18;
+        for (int i = 0; ok && i < 8; i++)                       // the notches have to go around the middle
+        {
+            const float *a = c.v + 2 + i * 2, *b = c.v + 2 + (i + 1) % 8 * 2;
+            ok = (a[0] - c.v[0]) * (b[1] - c.v[1]) - (a[1] - c.v[1]) * (b[0] - c.v[0]) > 0.02f;
+        }
+        if (ok || (c.round && n == 10)) cals[calCount++] = c;
+        text = strchr(at, ';'); if (text) text++;
+    }
+}
+
+// Between two notches, everything is measured from those two, so each one ends up exactly where it should be.
+void PadWarp(const float* v, float& x, float& y)
+{
+    static const float ideal[8][2] = { { 0, -1 }, { .70710678f, -.70710678f }, { 1, 0 }, { .70710678f, .70710678f }, { 0, 1 }, { -.70710678f, .70710678f }, { -1, 0 }, { -.70710678f, -.70710678f } };
+    x -= v[0]; y -= v[1];
+    float bestA = 0, bestB = 0, most = -1e9f; int best = 0;
+    for (int i = 0; i < 8; i++)
+    {
+        const float *p = v + 2 + i * 2, *q = v + 2 + (i + 1) % 8 * 2, px = p[0] - v[0], py = p[1] - v[1], qx = q[0] - v[0], qy = q[1] - v[1], d = px * qy - py * qx;
+        const float a = (x * qy - y * qx) / d, b = (px * y - py * x) / d;
+        if (min(a, b) > most) { most = min(a, b); best = i; bestA = a; bestB = b; }
+    }
+    const float *p = ideal[best], *q = ideal[(best + 1) % 8], push = min(1.0f, bestA + bestB);
+    x = bestA * p[0] + bestB * q[0]; y = bestA * p[1] + bestB * q[1];
+    const float r = sqrtf(x * x + y * y);
+    if (push <= 0 || r == 0) { x = y = 0; return; }
+    x *= push / r; y *= push / r;                               // the edge between two notches is a full push too
+}
+
+// A round stick keeps its direction, only the distance is measured.
+void PadWarpRound(const float* v, float& x, float& y)
+{
+    x -= v[0]; y -= v[1];
+    float r = sqrtf(x * x + y * y), at = atan2f(x, -y) / 0.78539816f;
+    if (r == 0) return;
+    if (at < 0) at += 8;
+    const int i = (int)at % 8; const float part = at - (int)at, full = v[2 + i] + (v[2 + (i + 1) % 8] - v[2 + i]) * part;
+    r = max(full, r);                                           // never more than a full push
+    x /= r; y /= r;
+}
 
 // Learns where the stick rests and how far it goes, so worn, drifting and short-throw sticks still reach full.
 static void Normalize(Source& s)
@@ -76,6 +141,7 @@ static void Normalize(Source& s)
     float r = sqrtf(x * x + y * y);
     s.reach = min(1.0f, max(s.reach, r));
     s.nx = x / s.reach; s.ny = y / s.reach;
+    if (s.cal >= 0 && s.cal < calCount) { s.nx = s.now.lx; s.ny = s.now.ly; (cals[s.cal].round ? PadWarpRound : PadWarp)(cals[s.cal].v, s.nx, s.ny); }
     r = sqrtf((s.now.rx - s.rcx) * (s.now.rx - s.rcx) + (s.now.ry - s.rcy) * (s.now.ry - s.rcy));
     s.rreach = min(1.0f, max(s.rreach, r));
 }
@@ -194,15 +260,49 @@ static int Kind(const char* name)
     return strstr(name, "GameCube") || strstr(name, "Gamecube") || !strncmp(name, "GC ", 3) ? 2 : 0;
 }
 
+static void Seat(int p, int i) { player[p] = i; Log("player %d: %s%s%s", p + 1, src[i].name, where[i].group ? ", slot " : "", where[i].group ? where[i].key : ""); }
+
+// Controllers on one adapter keep the order of its slots, whoever is used first.
+static void KeepOrder(int i)
+{
+    const Where& w = where[i]; Source& s = src[i];
+    auto same = [&](int p) { return player[p] >= 0 && where[player[p]].group == w.group; };
+    if (!w.group || !s.wasIdle || !s.wasCentered) return;
+    if (player[0] != i && player[1] != i)
+    {
+        const bool both = same(0) && same(1);
+        if (w.sure && same(0) && player[1] < 0) Seat(1, i);
+        else if (w.sure && same(1) && player[0] < 0) Seat(0, i);
+        else if (w.sure && both && w.slot < where[player[1]].slot) Seat(1, i);
+        else if (!w.sure && same(0) && !src[player[0]].used && w.slot < where[player[0]].slot) Seat(0, i);
+    }
+    if (same(0) && same(1) && where[player[0]].slot > where[player[1]].slot) { std::swap(player[0], player[1]); Log("players 1 and 2 put in the order of the adapter's slots"); }
+}
+
+static void FindCalibration(int i)
+{
+    src[i].cal = -1;
+    for (int k = 0; k < calCount; k++) if (!strcmp(cals[k].key, where[i].key)) src[i].cal = k;
+}
+
+static void Join(int i, const State& st);
 static void Update(int i, const State& st, const char* name, float reach)
 {
-    Source& s = src[i];
-    if (!s.here)
+    if (!src[i].here)
     {
+        Source& s = src[i];
         memset(&s, 0, sizeof s); s.here = true; s.reach = s.rreach = reach; s.kind = Kind(name);
         strncpy(s.name, name, sizeof s.name - 1);
-        Log("controller connected: %s", name);
+        FindCalibration(i);
+        Log("controller connected: %s (%s)%s", name, where[i].key, s.cal >= 0 ? ", calibrated" : "");
     }
+    Join(i, st);
+    KeepOrder(i);
+}
+
+static void Join(int i, const State& st)
+{
+    Source& s = src[i];
     DWORD t = GetTickCount();
     if (st.buttons && !s.now.buttons) s.since = t;
     s.now = st;
@@ -214,17 +314,19 @@ static void Update(int i, const State& st, const char* name, float reach)
     const bool button = st.buttons && s.wasIdle, active = button || (push > 0.5f && s.wasCentered);
     if (player[0] == i || player[1] == i) { if (active) s.used = true; return; }
     // The first controller is player 1 straight away. Until it's touched, any other one that is used takes its place.
-    if (player[0] < 0 && player[1] < 0 && s.wasIdle && s.wasCentered) { player[0] = i; s.used = active; Log("player 1: %s", s.name); return; }
-    if (active && (player[0] < 0 ? player[1] < 0 : !src[player[0]].used)) { player[0] = i; s.used = true; Log("player 1: %s", s.name); return; }
+    if (player[0] < 0 && player[1] < 0 && s.wasIdle && s.wasCentered) { s.used = active; Seat(0, i); return; }
+    const bool slots = where[i].sure && player[0] >= 0 && where[player[0]].group == where[i].group;   // KeepOrder decides
+    if (active && !slots && (player[0] < 0 ? player[1] < 0 : !src[player[0]].used)) { s.used = true; Seat(0, i); return; }
     // Player 2 joins with a button. Tools like DS4Windows show one real pad twice, a few milliseconds apart: if a pad
     // that's playing has just had the same buttons down, this is its copy.
     if (!button || t - s.since < 50) return;
     for (int p = 0; p < 2; p++) if (player[p] >= 0)
     {
         Source& o = src[player[p]];
-        if (o.lastButtons == st.buttons && t - o.lastAt < 250) return;
+        const bool slots = where[i].group && where[i].group == where[player[p]].group;   // two slots of one adapter are never the same pad
+        if (!slots && o.lastButtons == st.buttons && t - o.lastAt < 250) return;
     }
-    for (int p = 0; p < 2; p++) if (player[p] < 0) { player[p] = i; s.used = true; Log("player %d: %s", p + 1, s.name); return; }
+    for (int p = 0; p < 2; p++) if (player[p] < 0) { s.used = true; Seat(p, i); return; }
 }
 
 static void Gone(int i)
@@ -240,7 +342,7 @@ static bool PlayerState(int p, State& out)
 {
     EnterCriticalSection(&lock);
     bool ok = player[p] >= 0;
-    if (ok) { Source& s = src[player[p]]; out = s.now; if (!padCfg.stick) { out.lx = s.nx; out.ly = s.ny; } }
+    if (ok) { Source& s = src[player[p]]; out = s.now; if (!padCfg.stick || s.cal >= 0) { out.lx = s.nx; out.ly = s.ny; } }
     else memset(&out, 0, sizeof out);
     LeaveCriticalSection(&lock);
     PadStick(out.lx, out.ly, padCfg.stick, padCfg.deadzone / 100.0f);
@@ -269,6 +371,7 @@ static void ReadXInput(bool rescan)
         if (x.lt > 100) s.buttons |= LT;
         if (x.rt > 100) s.buttons |= RT;
         EnterCriticalSection(&lock);
+        sprintf(where[XPADS + i].key, "X%d", i + 1);
         if (ok) Update(XPADS + i, s, "Xbox-style controller", 0.9f); else Gone(XPADS + i);
         LeaveCriticalSection(&lock);
     }
@@ -312,6 +415,21 @@ static BOOL CALLBACK FoundDevice(LPCDIDEVICEINSTANCEW inst, void*)
     if (skip && xget) { d.dev->Release(); return DIENUM_CONTINUE; }
 
     WORD vid = LOWORD(inst->guidProduct.Data1), pid = HIWORD(inst->guidProduct.Data1);
+    // An adapter for several controllers is one device with a numbered part for each: ...&col02#7&1a2b3c&0&0001#...
+    Where w = {}; wchar_t* part = NULL;
+    _wcslwr(path.wszPath);
+    if ((part = wcsstr(path.wszPath, L"&col")) || (part = wcsstr(path.wszPath, L"&mi_")))
+    {
+        w.slot = wcstol(part + 4, NULL, part[1] == 'c' ? 10 : 16);
+        w.group = 16; for (const wchar_t* c = path.wszPath; c < part; c++) w.group = w.group * 31 + *c;
+        if (const wchar_t* id = wcschr(part, '#')) if (const wchar_t* end = wcschr(id + 1, '#'))
+        {
+            while (end > id && *end != '&') end--;              // the last bit counts the parts
+            for (; id < end; id++) w.group = w.group * 31 + *id;
+        }
+        w.group |= 16;
+    }
+    sprintf(w.key, "%04X-%04X-%d", vid, pid, w.slot);
     char file[MAX_PATH]; GetModuleFileNameA(me, file, MAX_PATH); strcpy(strrchr(file, '\\') + 1, "my controllers.txt");   // the player's own, if any
     bool known = FindLayout(file, vid, pid, d.layout);
     if (!known) { strcpy(strrchr(file, '\\') + 1, "controllers.txt"); known = FindLayout(file, vid, pid, d.layout); }
@@ -333,6 +451,7 @@ static BOOL CALLBACK FoundDevice(LPCDIDEVICEINSTANCEW inst, void*)
     d.dev->Acquire();
     d.reach = strstr(d.layout.name, "GameCube") || strstr(d.layout.name, "GC ") ? 0.70f : 0.9f;   // GameCube sticks use about 70% of the range
     Log("found %04x:%04x %s, %d axes%s", vid, pid, d.layout.name, d.axes, known ? "" : " (not in controllers.txt, using a common layout)");
+    EnterCriticalSection(&lock); where[DPADS + slot] = w; LeaveCriticalSection(&lock);
     dpad[slot] = d;
     return DIENUM_CONTINUE;
 }
@@ -443,6 +562,7 @@ static DWORD WINAPI AdapterThread(void*)
             {
                 const BYTE* p = d + 1 + i * 9;
                 if (!(p[0] & 0x30)) { Gone(GPADS + i); continue; }
+                where[GPADS + i].group = 1; where[GPADS + i].slot = i + 1; where[GPADS + i].sure = true; sprintf(where[GPADS + i].key, "GC%d", i + 1);
                 State s; PadGameCube(p, s); Update(GPADS + i, s, "GameCube controller", 0.70f);
             }
             LeaveCriticalSection(&lock);
@@ -457,14 +577,16 @@ static DWORD WINAPI AdapterThread(void*)
 static PadView* shared;
 
 // The launcher may not be running as administrator when the game is, so anyone may read it.
-void PadsShare()
+void* ShareMemory(const char* name, DWORD size)
 {
     SECURITY_ATTRIBUTES sa = { sizeof sa };
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorA("D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GR;;;WD)", SDDL_REVISION_1, &sa.lpSecurityDescriptor, NULL)) sa.lpSecurityDescriptor = NULL;
-    HANDLE h = CreateFileMappingA(INVALID_HANDLE_VALUE, sa.lpSecurityDescriptor ? &sa : NULL, PAGE_READWRITE, 0, 2 * sizeof(PadView), PADS_SHARED);
+    HANDLE h = CreateFileMappingA(INVALID_HANDLE_VALUE, sa.lpSecurityDescriptor ? &sa : NULL, PAGE_READWRITE, 0, size, name);
     if (sa.lpSecurityDescriptor) LocalFree(sa.lpSecurityDescriptor);
-    if (h) shared = (PadView*)MapViewOfFile(h, FILE_MAP_WRITE, 0, 0, 2 * sizeof(PadView));   // stays until the game closes
+    return h ? MapViewOfFile(h, FILE_MAP_WRITE, 0, 0, size) : NULL;      // stays until the game closes
 }
+
+void PadsShare() { shared = (PadView*)ShareMemory(PADS_SHARED, 2 * sizeof(PadView)); }
 
 static void View(PadView* out)
 {
@@ -535,9 +657,9 @@ void PadsStart(HINSTANCE self)
     Log("controllers: %s layout, stick style %d, deadzone %d%%, d-pad movement %s", padCfg.automatic ? "automatic" : "game's own", padCfg.stick, padCfg.deadzone, padCfg.dpad ? "on" : "off");
 }
 
-// For the launcher's Controller tab. v gets the stick as it is and as the game would get it.
+// For the launcher's Controller tab: one player. v gets the stick as it is and as the game would get it.
 // Returns 0 nothing connected, 1 connected but no button pressed yet, 2 playing. on = 0 lets go of everything.
-extern "C" __declspec(dllexport) int WINAPI PadPreview(HINSTANCE self, int on, int stick, int dead, char* name, int size, float* v, DWORD* buttons)
+extern "C" __declspec(dllexport) int WINAPI PadPreview(HINSTANCE self, int on, int p, int stick, int dead, char* name, int size, float* v, DWORD* buttons)
 {
     paused = !on;
     if (!on) return 0;
@@ -545,18 +667,39 @@ extern "C" __declspec(dllexport) int WINAPI PadPreview(HINSTANCE self, int on, i
     PadsStart(self);
     State s; int result = 0;
     memset(v, 0, 4 * sizeof *v); name[0] = 0;
-    bool playing = PlayerState(0, s);
+    bool playing = PlayerState(p, s);
     EnterCriticalSection(&lock);
-    if (playing && player[0] >= 0)
+    if (playing && player[p] >= 0)
     {
-        Source& o = src[player[0]]; result = 2;
-        v[0] = stick ? o.now.lx : o.nx; v[1] = stick ? o.now.ly : o.ny; v[2] = s.lx; v[3] = s.ly;
+        Source& o = src[player[p]]; result = 2;
+        const bool fixed = !stick || o.cal >= 0;
+        v[0] = fixed ? o.nx : o.now.lx; v[1] = fixed ? o.ny : o.now.ly; v[2] = s.lx; v[3] = s.ly;
         strncpy(name, o.name, size - 1); name[size - 1] = 0;
     }
-    else for (auto& o : src) if (o.here) { result = 1; strncpy(name, o.name, size - 1); name[size - 1] = 0; break; }
+    else for (int i = 0; i < SOURCES; i++) if (src[i].here && i != player[!p]) { result = 1; strncpy(name, src[i].name, size - 1); name[size - 1] = 0; break; }
     LeaveCriticalSection(&lock);
     *buttons = s.buttons;
     return result;
+}
+
+// For calibrating: the stick exactly as the controller reports it, and what to save the calibration under. 0 if nobody is there.
+extern "C" __declspec(dllexport) int WINAPI PadRaw(int p, char* key, int size, float* xy)
+{
+    if (!me) return 0;
+    EnterCriticalSection(&lock);
+    const bool ok = player[p] >= 0;
+    if (ok) { strncpy(key, where[player[p]].key, size - 1); key[size - 1] = 0; xy[0] = src[player[p]].now.lx; xy[1] = src[player[p]].now.ly; }
+    LeaveCriticalSection(&lock);
+    return ok;
+}
+
+extern "C" __declspec(dllexport) void WINAPI PadCalibrations(HINSTANCE self, const char* text)
+{
+    PadsStart(self);
+    EnterCriticalSection(&lock);
+    PadsCalibrate(text);
+    for (int i = 0; i < SOURCES; i++) FindCalibration(i);
+    LeaveCriticalSection(&lock);
 }
 
 // For the launcher's input displays: both players. While the game is running with controller support it's the one reading

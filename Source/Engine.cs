@@ -261,6 +261,8 @@ namespace LswLauncher
         void WriteExe(Dictionary<long, byte> edits)
         {
             var safety = Exe + ".launcher-backup";
+            // the backup is from before the game was updated: make a new one
+            if (File.Exists(safety) && GameUpdate.Needed(safety) && !GameUpdate.Needed(Exe)) { Util.MakeWritable(safety); File.Delete(safety); }
             if (!File.Exists(safety)) File.Copy(Exe, safety);
             Util.MakeWritable(Exe);
             using (var f = new FileStream(Exe, FileMode.Open, FileAccess.Write, FileShare.Read))

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -9,7 +10,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Joey's LSW1 Mod Launcher")]
 [assembly: AssemblyProduct("Joey's LSW1 Mod Launcher")]
-[assembly: AssemblyVersion("1.2.2.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5")]
 
 namespace LswLauncher
@@ -35,10 +36,13 @@ namespace LswLauncher
         public Dictionary<string, Dictionary<string, string>> Values = new Dictionary<string, Dictionary<string, string>>();
         public bool CloseAfterLaunch, QuickRestart, CheckUpdates = true;
         public string SkipVersion = "";
+        public Rectangle TrackerWindow;
         public int Volume = -1;            // of the game, in percent. -1: never changed, so Windows decides
         public DisplaySettings Display;
         public ControllerSettings Controller;
         public InputDisplaySettings Input;
+        public OverlaySettings Overlay;
+        public KeyDisplaySettings Keys;
         Ini ini = new Ini();
 
         public Session(string dataDir)
@@ -53,10 +57,14 @@ namespace LswLauncher
             QuickRestart = g.Get("QuickRestart") == "1";
             CheckUpdates = g.Get("CheckUpdates", "1") == "1";
             SkipVersion = g.Get("SkipVersion");
+            var w = g.Get("TrackerWindow").Split(',').Select(x => { int n; return int.TryParse(x, out n) ? n : -1; }).ToArray();
+            if (w.Length == 4 && w[2] > 0 && w[3] > 0 && w[2] < 10000 && w[3] < 10000) TrackerWindow = new Rectangle(w[0], w[1], w[2], w[3]);
             int volume; if (int.TryParse(g.Get("Volume"), out volume) && volume >= 0 && volume <= 100) Volume = volume;
             Display = DisplaySettings.Load(ini.One("Display"));
             Controller = ControllerSettings.Load(ini.One("Controller"));
             Input = InputDisplaySettings.Load(ini.One("InputDisplay"));
+            Overlay = OverlaySettings.Load(ini.One("Overlay"));
+            Keys = KeyDisplaySettings.Load(ini.One("KeyboardDisplay"));
             Engine.Game = g.Get("Game");
             if (!ValidGame(Engine.Game))
                 Engine.Game = new[] { DefaultGame, AppDir, Path.GetDirectoryName(AppDir.TrimEnd('\\', '/')) }.FirstOrDefault(ValidGame);
@@ -102,6 +110,7 @@ namespace LswLauncher
             g.Set("CloseAfterLaunch", CloseAfterLaunch ? "1" : "0");
             g.Set("QuickRestart", QuickRestart ? "1" : "0");
             g.Set("CheckUpdates", CheckUpdates ? "1" : "0");
+            if (TrackerWindow.Width > 0) g.Set("TrackerWindow", TrackerWindow.X + "," + TrackerWindow.Y + "," + TrackerWindow.Width + "," + TrackerWindow.Height);
             if (Volume >= 0) g.Set("Volume", Volume.ToString());
             if (SkipVersion.Length > 0) g.Set("SkipVersion", SkipVersion);
             foreach (var m in AllMods)
@@ -112,6 +121,8 @@ namespace LswLauncher
             Display.Save(ini.One("Display"));
             Controller.Save(ini.One("Controller"));
             Input.Save(ini.One("InputDisplay"));
+            Overlay.Save(ini.One("Overlay"));
+            Keys.Save(ini.One("KeyboardDisplay"));
             ini.Sections.RemoveAll(s => s.Items.Count == 0);
             ini.Save(SettingsFile);
         }
@@ -122,6 +133,14 @@ namespace LswLauncher
             get { return Engine.Game != null && ini.One("Launcher").Get("SetupDone") == Engine.Game; }
             set { ini.One("Launcher").Set("SetupDone", value ? Engine.Game : ""); }
         }
+
+        // Said no for good to updating this game folder to 1.0.0.2
+        public bool NoGameUpdate
+        {
+            get { return Engine.Game != null && ini.One("Launcher").Get("NoGameUpdate") == Engine.Game; }
+            set { ini.One("Launcher").Set("NoGameUpdate", value ? Engine.Game : ""); }
+        }
+        public bool GameUpdateNeeded { get { return Engine.Game != null && GameUpdate.Needed(Engine.Exe) && File.Exists(GameUpdate.Updater(AppDir)); } }
 
         public void ApplyHere(Job job)
         {
@@ -193,6 +212,7 @@ namespace LswLauncher
                 dlls.Insert(0, Path.Combine(AppDir, "Core", "LSWDisplay.dll"));
                 Environment.SetEnvironmentVariable("LSW_DISPLAY", Display.ForDll());   // the game inherits these
                 Environment.SetEnvironmentVariable("LSW_PAD", Controller.ForDll());
+                Environment.SetEnvironmentVariable("LSW_CAL", Controller.Calibrations);
                 Environment.SetEnvironmentVariable("LSW_VOLUME", Volume >= 0 ? Volume.ToString() : null);
                 Environment.SetEnvironmentVariable("LSW_DISPLAY_LOG", Path.Combine(DataDir, "display.log"));
             }

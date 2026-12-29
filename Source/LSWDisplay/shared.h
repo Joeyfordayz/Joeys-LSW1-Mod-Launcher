@@ -20,11 +20,19 @@ struct PadView { int here, kind; float lx, ly, rx, ry, lt, rt; DWORD buttons; };
 struct PadSettings { int on, automatic, stick, deadzone, dpad; };   // stick: 0 fixed, 1 DXTweak style, 2 original
 extern PadSettings padCfg;
 extern const GUID padGuid[2];                                  // the two controllers the game is shown
+void* ShareMemory(const char* name, DWORD size);               // that the launcher can read, NULL if it can't be made
+void PadsCalibrate(const char* text);                           // before PadsStart
 void PadsShare();                                             // makes the shared memory; the game only
 void PadsStart(HINSTANCE self);                                // starts reading controllers
 void PadsHookGame();                                           // automatic layout; call once the game's code is unpacked
 bool PadsEnumerate(LPDIENUMDEVICESCALLBACKA cb, void* ref);
 IDirectInputDevice8A* PadsDevice(int player);
+
+// ---- progress.cpp
+void ProgressStart();
+
+// ---- keys.cpp
+void KeysStart();
 
 // ---- volume.cpp
 void VolumeStart();

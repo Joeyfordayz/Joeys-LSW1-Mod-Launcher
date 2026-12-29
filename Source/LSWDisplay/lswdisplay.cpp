@@ -15,6 +15,7 @@
 //   fpscolor, clockcolor  0xRRGGBB as a decimal number
 // Controller settings arrive in LSW_PAD and are handled in pads.cpp.
 // LSW_AA is the amount of anti-aliasing (2, 4, 8 or 16), handled in graphics.cpp.
+// LSW_PROGRESS = 1 shares the save's progress, see progress.cpp.
 // LSW_VOLUME is the game's volume, handled in volume.cpp.
 // LSW_NODXDIAG = 1 skips the hardware check.
 //
@@ -682,7 +683,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID)
     if (!create || MH_Initialize() != MH_OK) return FALSE;
     if (cfg.custom) UseRealPixels();
     Hook(create, (void*)MyCreate9, (void**)&realCreate9);
-    Log("LSWDisplay 1.2.2: %s", s);
+    Log("LSWDisplay 1.3: %s", s);
     if (cfg.custom) Hook((void*)GetProcAddress(GetModuleHandleA("user32.dll"), "SetCursor"), (void*)MySetCursor, (void**)&realSetCursor);
     if (dx[0] == '1')
     {
@@ -691,8 +692,11 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID)
         if (co) Hook(co, (void*)MyCoCreate, (void**)&realCoCreate);
         Log(realCoCreate ? "DxDiag: will be skipped" : "DxDiag: couldn't be turned off");
     }
+    static char cal[4096]; if (GetEnvironmentVariableA("LSW_CAL", cal, sizeof cal) < sizeof cal) PadsCalibrate(cal);
     if (padCfg.on) PadsShare();
     VolumeStart();
+    ProgressStart();
+    KeysStart();
     HookSoundAndInput();
     return realCreate9 != NULL;
 }

@@ -20,10 +20,13 @@ namespace LswLauncher
     {
         [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string path);
         [DllImport("LSWDisplay.dll", CharSet = CharSet.Ansi)]
-        static extern int PadPreview(IntPtr self, int on, int stick, int dead, StringBuilder name, int size, float[] v, out uint buttons);
+        static extern int PadPreview(IntPtr self, int on, int player, int stick, int dead, StringBuilder name, int size, float[] v, out uint buttons);
         [DllImport("LSWDisplay.dll")] static extern int PadViews(IntPtr self, [Out] PadView[] two);
+        [DllImport("LSWDisplay.dll", CharSet = CharSet.Ansi)] static extern int PadRaw(int player, StringBuilder key, int size, float[] xy);
+        [DllImport("LSWDisplay.dll", CharSet = CharSet.Ansi)] static extern void PadCalibrations(IntPtr self, string text);
         static IntPtr dll;
         static bool test, display, failed;
+        static string calibrated;                                // what the DLL was last told
 
         static bool Ready(string appDir)
         {
@@ -34,12 +37,22 @@ namespace LswLauncher
         static bool Missing(Exception e) { return failed = e is DllNotFoundException || e is EntryPointNotFoundException || e is BadImageFormatException; }
 
         // What the game would get. Returns -1 if the DLL can't be used.
-        public static int Test(string appDir, ControllerSettings c, StringBuilder name, float[] v, out uint buttons)
+        public static int Test(string appDir, ControllerSettings c, int player, StringBuilder name, float[] v, out uint buttons)
         {
             buttons = 0;
             if (!Ready(appDir)) return -1;
-            try { int r = PadPreview(dll, 1, c.Stick, c.Deadzone, name, name.Capacity, v, out buttons); test = true; return r; }
+            try { if (calibrated != c.Calibrations) PadCalibrations(dll, calibrated = c.Calibrations); int r = PadPreview(dll, 1, player, c.Stick, c.Deadzone, name, name.Capacity, v, out buttons); test = true; return r; }
             catch (Exception e) { if (!Missing(e)) throw; return -1; }
+        }
+
+        // The stick exactly as the controller reports it, and what its calibration is kept under. After Test.
+        public static bool Raw(int player, out string key, out PointF at)
+        {
+            var k = new StringBuilder(24); var v = new float[2]; key = ""; at = PointF.Empty;
+            if (dll == IntPtr.Zero || failed) return false;
+            try { if (PadRaw(player, k, k.Capacity, v) == 0) return false; }
+            catch (Exception e) { if (!Missing(e)) throw; return false; }
+            key = k.ToString(); at = new PointF(v[0], v[1]); return true;
         }
 
         // What both players are really doing. While the game runs, this comes from the game.
@@ -53,7 +66,7 @@ namespace LswLauncher
         // The GameCube adapter can only be open in one program, so the game needs the launcher to drop it.
         public static void TestDone() { if (test) { test = false; LetGo(); } }
         public static void DisplayDone() { if (display) { display = false; LetGo(); } }
-        static void LetGo() { uint b; if (!test && !display) PadPreview(dll, 0, 0, 0, null, 0, null, out b); }
+        static void LetGo() { uint b; if (!test && !display) PadPreview(dll, 0, 0, 0, 0, null, 0, null, out b); }
     }
 
     public enum Part { Stick, RightStick, Dpad, Select, Start, LeftTrigger, LeftBumper, RightTrigger, RightBumper, Left, Top, Right, Bottom }   // the last four by where the button is
@@ -695,8 +708,11 @@ namespace LswLauncher
         readonly Button color = new Button { Text = "Background color..." }, pop = new Button { Text = "Pop out" }, custom = new Button { Text = "Customize..." };
         InputWindow window;
         CustomWindow editor;
+        readonly KeyDisplay keys;
+        public readonly TableLayoutPanel KeysPanel;              // shown on the other side of the tab
         bool filling;
 
+        public bool AnyOut { get { return IsOut || keys.IsOut; } }
         public bool IsOut { get { return window != null; } }
         public bool InUse { get { return window != null || editor != null; } }   // needs the controllers even when the launcher isn't in front
 
@@ -721,6 +737,16 @@ namespace LswLauncher
             style.SelectedIndexChanged += (o, e) => Store(true); show.SelectedIndexChanged += (o, e) => Store(true); custom.Click += (o, e) => OpenEditor(); players.SelectedIndexChanged += (o, e) => Store(true);
             top.CheckedChanged += (o, e) => Store(false);
             color.Click += (o, e) => { PickColor(FindForm(), c); Saved(false); };
+            keys = new KeyDisplay(s, FindForm, font);
+            var keyPop = new Button { Text = "Pop out", Font = pop.Font }; var keySet = new Button { Text = "Settings..." };
+            foreach (var b in new[] { keyPop, keySet }) { b.Size = pop.Size; b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderColor = SystemColors.ControlDark; b.BackColor = SystemColors.Window; b.Margin = Padding.Empty; }
+            keyPop.Margin = pop.Margin;
+            KeysPanel = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Margin = new Padding(0, u, 0, 0) };
+            var head = new Label { Text = "Keyboard display", AutoSize = true, Font = pop.Font, Margin = new Padding(0, 0, 0, 2) };
+            var note = new Label { Text = "Shows the keys you've set in the game, for player 1, 2 or both.", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 0, 0, u / 3) };
+            KeysPanel.Controls.Add(head, 0, 0); KeysPanel.SetColumnSpan(head, 2); KeysPanel.Controls.Add(note, 0, 1); KeysPanel.SetColumnSpan(note, 2); KeysPanel.Controls.Add(keyPop, 0, 2); KeysPanel.Controls.Add(keySet, 1, 2);
+            keyPop.Click += (o, e) => keys.Toggle(); keySet.Click += (o, e) => keys.OpenSettings();
+            keys.Toggled += () => { if (!IsDisposed) keyPop.Text = keys.IsOut ? "Close window" : "Pop out"; };
             pop.Click += (o, e) => { if (IsOut) window.Close(); else PopOut(); };
         }
 
@@ -768,7 +794,7 @@ namespace LswLauncher
             if (f.WindowState == FormWindowState.Minimized) editor.Show(); else editor.Show(f);
         }
 
-        public void CloseWindow() { if (editor != null) editor.Close(); if (IsOut) window.Close(); }
+        public void CloseWindow() { keys.Close(); if (editor != null) editor.Close(); if (IsOut) window.Close(); }
         public void Look() { view.Update(s.AppDir); }
 
         public static void PickColor(IWin32Window owner, InputDisplaySettings c)

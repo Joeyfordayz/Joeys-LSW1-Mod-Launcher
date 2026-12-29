@@ -15,7 +15,7 @@ A mod launcher for **LEGO Star Wars: The Video Game** (PC, 2005). Tick the mods 
 4. Run `Joeys LSW1 Mod Launcher.exe`.
 5. The first time, Windows may ask for permission to make changes. The launcher patches the game so it can use up to 4 GB of memory, and keeps a backup.
 
-You need your own installed copy of the game, **updated to version 1.0.0.2**. No game files are included.
+You need your own installed copy of the game. If it isn't **version 1.0.0.2** yet, the launcher offers to open the official updater.
 
 ### If Windows says "Windows protected your PC"
 
@@ -29,6 +29,7 @@ Only unblock it or run it if you downloaded it from this page. All of the code i
 - **NoCut:** skips cutscenes and, if you like, the vehicle levels
 - **Cutscene Pausing:** lets you pause during cutscenes
 - **Debug Menu:** unlocks the developers' debug menu
+- **Progress Tracker:** follows your minikits, super-kits, levels and shop items live, with an overlay for OBS
 - **Anti-aliasing:** x2 to x16
 - **Skip DxDiag:** skips the hardware check, so the game starts and restarts faster
 - **CPU Affinity Fix:** helps with stability (on by default)
@@ -44,7 +45,8 @@ Only unblock it or run it if you downloaded it from this page. All of the code i
 **Controllers**
 - Xbox, PlayStation, GameCube and most others
 - A fix for round sticks, so diagonals run at full speed
-- Input display for OBS, in GameCube, Xbox and PlayStation style, with a custom layout if you want one
+- Stick calibration, for GameCube notches and round sticks
+- Controller and keyboard input displays for OBS, with a custom layout if you want one
 
 **Also**
 - Quick restart
@@ -65,6 +67,8 @@ Some options, such as widescreen and Autosave Fix, aren't allowed in speedruns. 
 
 - Launcher, CPU Affinity Fix, Cutscene Pausing and Autosave Fix by Joeyfordayz
 - NoCut by Joeyfordayz and Sonic7
+- Progress Tracker by Joeyfordayz and Saber
+- The 1.0.0.2 updater is the game's official one, unchanged
 - Debug Menu by [yodadude2003/IsaMorphic](https://github.com/yodadude2003/LSW1DebugPatcher)
 - [MinHook](https://github.com/TsudaKageyu/minhook) by Tsuda Kageyu
 - Controller layouts from [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)

@@ -21,6 +21,7 @@ namespace LswLauncher
         readonly ToolTip tips = new ToolTip();
         readonly DisplayPanel display;
         readonly ControllerPanel pads;
+        readonly TrackerWindows tracker;
         readonly GameWatch watch = new GameWatch();
         readonly Timer watchTimer = new Timer { Interval = 50 };
         bool filling, going;
@@ -68,6 +69,8 @@ namespace LswLauncher
             var auto = new ToolStripMenuItem("Check when the launcher opens") { CheckOnClick = true, Checked = s.CheckUpdates };
             auto.CheckedChanged += (o, e) => { s.CheckUpdates = auto.Checked; Try(s.Save); };
             updates.DropDownItems.Add(auto);
+            var game = updates.DropDownItems.Add("Update the game to 1.0.0.2...", null, (o, e) => UpdateGame(true));
+            updates.DropDownOpening += (o, e) => game.Visible = s.GameUpdateNeeded && !updating;
             bar.Items.Add(updates);
 
             foreach (ToolStripItem i in bar.Items) { i.Padding = new Padding(u / 3, u / 5, u / 3, u / 5); i.Margin = new Padding(0, 0, u / 3, 0); }
@@ -147,6 +150,7 @@ namespace LswLauncher
             strip.Controls.Add(Tab("Mods", split, true));
             strip.Controls.Add(Tab("Display", display, false));
             pads = new ControllerPanel(s, Font);
+            tracker = new TrackerWindows(s, this);
             strip.Controls.Add(Tab("Controller", pads, false));
             strip.Controls.Add(new VolumePanel(s, Font, tips));
             var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1) };
@@ -161,7 +165,7 @@ namespace LswLauncher
 
             DragEnter += (o, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
             DragDrop += (o, e) => { var f = (string[])e.Data.GetData(DataFormats.FileDrop); BeginInvoke((Action)(() => Add(f))); };
-            FormClosing += (o, e) => pads.CloseInput();
+            FormClosing += (o, e) => { pads.CloseInput(); tracker.CloseAll(); };
             KeyDown += (o, e) => { if (e.KeyCode == Keys.F5) { Reload(); e.Handled = true; } };
             Activated += (o, e) => RefreshStates();
             Shown += (o, e) => { if (s.Engine.Game == null) PickGame(); else { Reload(); FirstSetup(); } list.Focus(); watchTimer.Start(); if (s.CheckUpdates) CheckForUpdate(false); };
@@ -319,12 +323,21 @@ namespace LswLauncher
             if (m != null)
             {
                 foreach (var set in m.Settings) AddSetting(m, set);
+                if (IsTracker(m))
+                {
+                    var open = new Button { Text = "Open tracker", Width = Font.Height * 24, Height = Font.Height * 2, FlatStyle = FlatStyle.Flat, BackColor = SystemColors.Window, Margin = new Padding(0, 0, 0, Font.Height / 2) };
+                    open.FlatAppearance.BorderColor = SystemColors.ControlDark;
+                    open.Click += (o, e) => tracker.Open(true);
+                    options.Controls.Add(open);
+                }
             }
             options.Visible = options.Controls.Count > 0;
             WrapInfo();
             info.ResumeLayout();
             info.AutoScrollPosition = Point.Empty;
         }
+
+        static bool IsTracker(Mod m) { return m.CoreOptions.Any(o => o.Variable == Progress.Variable); }
 
         void AddSetting(Mod m, ModSetting set)
         {
@@ -423,6 +436,7 @@ namespace LswLauncher
         void Go(Job job)
         {
             if (going) return;
+            if (updating) { MessageBox.Show(this, "Finish updating the game first, then close the updater.", App.Name); return; }
             if (offer != null && !offer.Busy) offer.Close();     // it can ask again next time
             going = true;
             try { GoNow(job); } finally { going = false; }
@@ -466,7 +480,8 @@ namespace LswLauncher
                 if (s.StartGame(job == Job.Plain, f => MessageBox.Show(this, Session.FailText(f), App.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes))
                 {
                     lastStart = DateTime.UtcNow;
-                    if (s.CloseAfterLaunch && !pads.InputOut) Close(); else if (s.CloseAfterLaunch) WindowState = FormWindowState.Minimized;   // the input display lives in here
+                    if (job == Job.Play && s.AllMods.Any(m => s.On[m.Id] && IsTracker(m))) tracker.Launched();
+                    if (s.CloseAfterLaunch && !pads.InputOut && !tracker.AnyOpen) Close(); else if (s.CloseAfterLaunch) WindowState = FormWindowState.Minimized;   // those windows live in here
                 }
             });
         }
@@ -484,9 +499,42 @@ namespace LswLauncher
             }
         }
 
-        // First time with this game folder: apply the 4GB patch.
-        void FirstSetup()
+        // The game isn't 1.0.0.2 yet: offer the official updater. True while that has to be finished first.
+        bool updating;
+        bool UpdateGame(bool asked)
         {
+            if (updating) return true;
+            if (!s.GameUpdateNeeded || (!asked && s.NoGameUpdate) || Session.RunningGame().Length > 0) return false;
+            using (var f = new UpdateGameForm(Font, Icon))
+            {
+                bool yes = f.ShowDialog(this) == DialogResult.Yes;
+                if (f.Never != s.NoGameUpdate) { s.NoGameUpdate = f.Never; Try(s.Save); }
+                if (!yes) return false;
+            }
+            System.Diagnostics.Process p = null;
+            Try(() => p = GameUpdate.Start(s.AppDir, s.Engine.Exe));
+            if (p == null) return false;
+            updating = true;
+            var wait = new System.Threading.Thread(() => { p.WaitForExit(); try { BeginInvoke((Action)GameUpdated); } catch (InvalidOperationException) { GameUpdate.RemoveShortcut(); } });
+            wait.IsBackground = true; wait.Start();
+            return true;
+        }
+
+        void GameUpdated()
+        {
+            updating = false;
+            GameUpdate.RemoveShortcut();
+            Activate();
+            if (s.GameUpdateNeeded) { MessageBox.Show(this, "The game wasn't updated. You can try again from the Updates menu.", App.Name, MessageBoxButtons.OK, MessageBoxIcon.Information); }
+            else s.SetupDone = false;                            // it's a new exe, without the 4GB patch
+            Reload();
+            FirstSetup(false);
+        }
+
+        // First time with this game folder: update the game if it needs it, then apply the 4GB patch.
+        void FirstSetup(bool ask = true)
+        {
+            if (ask && UpdateGame(false)) return;
             try
             {
                 List<string> log, warn;
