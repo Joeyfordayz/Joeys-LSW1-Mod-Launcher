@@ -1,0 +1,4 @@
+The two NoCut files in Mods\NoCut are built from nocut.c with 32-bit MinGW-w64 (GCC or Clang):
+
+i686-w64-mingw32-gcc -O2 -DNOSHIPS -shared -static -s -o "NoCut+NoShips2.0.asi" nocut.c -Wl,--kill-at
+i686-w64-mingw32-gcc -O2 -shared -static -s -o "NoCut+WithShips2.0.asi" nocut.c -Wl,--kill-at

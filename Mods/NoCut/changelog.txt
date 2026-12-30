@@ -117,3 +117,25 @@ Side note: this completes NoCuts for PC atleast for the any% category. the other
 1: Added fast title screen resets. There are 2 keyboard hotkeys to execute it, Press either F9 or Shift + Backspace
 
 Side note: Nocuts withships is also labled version 1.9.5 to prevent any confusion. 
+
+-- 2.0 --
+
+1: Cutscenes are now skipped with the game's own code instead of being played at 30000 fps. The game jumps to the end of each scene on its first frame. The files in the Cut folder aren't edited anymore, and the launcher puts back the ones it edited before.
+
+     - Scenes that play while you do are left alone, so the ones during Podrace are back to normal speed in WithShips
+
+2: In story mode, the outro and status screen of each level no longer load at all. You go straight to the next level and still get the studs, minikits, characters and progress. This works with and without ships.
+
+3: Finishing an episode goes straight to the diner without loading the ending, and you start at the default spawn instead of the level's door. A New Hope does too, so its credits are finally skipped.
+
+4: Skipped ship levels no longer load a room and a status screen. Their studs are only paid the first time.
+
+5: The Invasion of Naboo intro is skipped, and Escape starts in its first real room instead of the last intro room.
+
+6: The streaming display is on in the same rooms as coolestto's GCN nocuts.
+
+7: Every patch is now applied together or not at all, and F9 runs on the game's own thread so it can't land in the middle of a load.
+
+     - LSW_JediSeed.txt and LSW_StreamingRooms.txt are no longer read
+
+Rules ported from Podrace's version of coolestto's GCN nocuts.
