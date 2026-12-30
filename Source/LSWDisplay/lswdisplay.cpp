@@ -683,7 +683,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID)
     if (!create || MH_Initialize() != MH_OK) return FALSE;
     if (cfg.custom) UseRealPixels();
     Hook(create, (void*)MyCreate9, (void**)&realCreate9);
-    Log("LSWDisplay 1.3: %s", s);
+    Log("LSWDisplay 1.3.1: %s", s);
     if (cfg.custom) Hook((void*)GetProcAddress(GetModuleHandleA("user32.dll"), "SetCursor"), (void*)MySetCursor, (void**)&realSetCursor);
     if (dx[0] == '1')
     {
