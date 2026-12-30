@@ -139,3 +139,16 @@ Side note: Nocuts withships is also labled version 1.9.5 to prevent any confusio
      - LSW_JediSeed.txt and LSW_StreamingRooms.txt are no longer read
 
 Rules ported from Podrace's version of coolestto's GCN nocuts.
+
+
+-- 2.1 --
+
+1: Skipping status screens in story mode is now an option in the launcher, and it's off by default. Without the launcher, NoCut+SkipStatus2.1.asi next to the other .asi turns it on.
+
+     - With it off, every level ends with its status screen again. Skipped ship levels show theirs too, after loading one room for a moment
+
+     - With it on, it works like 2.0
+
+2: The first status screen of a new game can only be skipped if you exit Negotiations with 0 studs, like in 1.6. 2.0 skipped it with any amount.
+
+3: After Episode 1 you always start between the Episode 2 and 3 doors in the diner.

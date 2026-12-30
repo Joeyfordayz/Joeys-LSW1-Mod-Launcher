@@ -1,6 +1,7 @@
 // NoCut for LEGO Star Wars: The Video Game (PC, USA/EU 1.0.0.2).
 //
-// One file for both builds: NoCut+NoShips with -DNOSHIPS, NoCut+WithShips without. See build.txt.
+// One file for every build: NoCut+NoShips with -DNOSHIPS, NoCut+WithShips without. NoCut+SkipStatus, with
+// -DSKIPSTATUS, is only the switch that turns on skipping status screens in the other two. See build.txt.
 //
 // The rules are coolestto's GameCube Nocuts, by way of Podrace's version of them for the Japanese PC game
 // (https://github.com/ellierocks/podrace). The Player 2 fix, the Jedi Battle seeds, the new game camera pan and
@@ -9,12 +10,30 @@
 //   Cutscenes          The game can seek a scene to its end, with everyone where it leaves them. That is done on
 //                      each scene's first frame, so nothing is played fast and no file of the game is edited.
 //   From room to room  Just before the level switch reads which room to load, intros become the first room to
-//                      play, and in Story an outro or a status screen becomes the next chapter. What the status
-//                      screen would have given is given there and then. None of the rooms in between load.
+//                      play. With NoCut+SkipStatus loaded too, in Story an outro or a status screen becomes the
+//                      next chapter. What the status screen would have given is given there and then, and none
+//                      of the rooms in between load. Without it, an outro and one room of a skipped ship level
+//                      load and end at once, and the status screen shows.
 //   Each frame         The few rules that need to watch the game, on the game's own thread.
 #include <windows.h>
 #include <stdint.h>
 #include <string.h>
+
+// NoCut+SkipStatus sets this for the game it's loaded in. The other two look at it once the game is running, so it
+// doesn't matter which loads first.
+#define SKIP_STATUS "LSW_NOCUT_SKIPSTATUS"
+
+#ifdef SKIPSTATUS
+BOOL WINAPI DllMain(HINSTANCE dll, DWORD reason, void *unused)
+{
+    (void)unused;
+    if (reason == DLL_PROCESS_ATTACH) {
+        DisableThreadLibraryCalls(dll);
+        SetEnvironmentVariableA(SKIP_STATUS, "1");
+    }
+    return TRUE;
+}
+#else
 
 #define VALUE(TYPE, ADDRESS) (*(TYPE volatile *)(ADDRESS))
 #define GAME(RETURN, ADDRESS, ARGUMENTS) ((RETURN(__cdecl *) ARGUMENTS)(ADDRESS))
@@ -33,6 +52,9 @@
 // The save.
 #define STUDS VALUE(int, 0x32d8aa4)
 #define TRUE_JEDI VALUE(uint8_t, 0x32d88a2)          // In how many chapters.
+// 1 once the diner has started you between the Episode 2 and 3 doors, which it does the first time you return with
+// Negotiations completed.
+#define DOORS_SEEN VALUE(uint8_t, 0x32d88a3)
 #define RECORD(CHAPTER) (0x32d89b0 + 8 * (CHAPTER))  // Open, completed, True Jedi, all minikits, how many minikits.
 #define MINIKITS_FOUND(ROOM) VALUE(uint16_t, 0x32d88b0 + 2 * (ROOM))
 
@@ -44,6 +66,8 @@
 #define STATUS_STUDS(PLAYER) VALUE(int, 0x79cdd0 + 4 * (PLAYER))
 #define STATUS_STEPS ((const int8_t *)0x79cde8)
 #define STATUS_MINIKIT_BONUS VALUE(uint8_t, 0x79ce0b)
+#define STATUS_LEVEL_STUDS VALUE(float, 0x79ce0c)    // What both players collected.
+#define STATUS_FIRST_TIME VALUE(uint8_t, 0x79ce20)   // Set if the chapter hadn't been completed before.
 #define STATUS_NEW_CHARACTERS ((const uint8_t *)0x79cac0)
 #define CREDITS(I) VALUE(int, 0x79b2d0 + 4 * (I))
 #define CHAPTER_FLAGS(CHAPTER) VALUE(uint8_t, 0x7718fa + 0x68 * (CHAPTER)) // 4 marks an episode's ending.
@@ -61,7 +85,7 @@ enum {
     DINER = 0x7b,
     TITLE = 0x7c,
 };
-enum { PODRACE = 3, GUNSHIP = 10, DOGFIGHT = 13, CHAPTERS = 19, BONUS = 20 };
+enum { PODRACE = 3, MAUL = 5, GUNSHIP = 10, DOGFIGHT = 13, CHAPTERS = 19, BONUS = 20 };
 
 static int to_counter; // The next time the diner loads, start in front of the doors.
 
@@ -182,6 +206,14 @@ static void skip_to_next_chapter(void)
     }
 }
 
+static int skips_status(void)
+{
+    static int skips = -1;
+    if (skips < 0)
+        skips = GetEnvironmentVariableA(SKIP_STATUS, NULL, 0) != 0;
+    return skips;
+}
+
 // The level switch, just before it reads which room to load.
 static void __cdecl before_switch(void *level)
 {
@@ -189,14 +221,16 @@ static void __cdecl before_switch(void *level)
     static const uint8_t intros[][2] = {
         {0x00, 0x02}, {0x07, 0x08}, {0x0e, 0x11}, {0x21, 0x24}, {0x2c, 0x2d}, {0x34, 0x36}, {0x3e, 0x41},
         {0x48, 0x49}, {0x4f, 0x50}, {0x69, 0x6b}, {0x6f, 0x70}, {0x77, 0x78},
-#ifdef NOSHIPS // Only if skip_to_next_chapter() had no status screen to run.
+#ifdef NOSHIPS // If skip_to_next_chapter() didn't go past them. Their last room ends at once.
         {PODRACE_ARRIVAL, PODRACE_OUTRO}, {GUNSHIP_A, GUNSHIP_B},
 #else
         {PODRACE_ARRIVAL, PODRACE_B},
 #endif
     };
     GAME(void, 0x450c40, (void *))(level);
-    if (!FREE_PLAY) // Set by now, whether a chapter was picked in the diner or the last one led here.
+    // Set by now, whether a chapter was picked in the diner or the last one led here. Don't send an outro to its
+    // status screen here instead: the game has already loaded the outro behind the last room, and shows that.
+    if (!FREE_PLAY && skips_status())
         skip_to_next_chapter();
     for (unsigned i = 0; i < sizeof(intros) / sizeof(*intros); i++)
         if (TARGET == intros[i][0]) {
@@ -204,8 +238,12 @@ static void __cdecl before_switch(void *level)
             break;
         }
     // Without a chapter to come from, the diner starts as it does for a loaded save: not at that chapter's door.
-    if (TARGET == DINER && to_counter)
+    if (TARGET == DINER && to_counter) {
+        // After Episode 1 always start between those doors, even if an earlier return already did.
+        if (CHAPTER == MAUL && !FREE_PLAY)
+            DOORS_SEEN = 0;
         CHAPTER = -1;
+    }
     to_counter = 0;
 }
 
@@ -291,7 +329,7 @@ static void __cdecl each_frame(int *flag)
         TARGET = NEXT;
 
 #ifdef NOSHIPS
-    // Only if skip_to_next_chapter() left a ship level to load: it ends at once.
+    // If skip_to_next_chapter() left a ship level to load, it ends at once.
     if (AREA == DOGFIGHT_A)
         TARGET = DOGFIGHT_STATUS;
     if (TARGET == PODRACE_STATUS)
@@ -301,6 +339,11 @@ static void __cdecl each_frame(int *flag)
     else if (TARGET == DOGFIGHT_STATUS)
         complete_ship_level(DOGFIGHT);
 #endif
+
+    // The game doesn't let you skip through the first status screen of a new game, the one of Negotiations. With no
+    // studs to count, you can.
+    if (STATUS_CHAPTER != 0 || STATUS_LEVEL_STUDS == 0)
+        STATUS_FIRST_TIME = 0;
 
     // The game's own "Loading" text, in the rooms that load the next one as you walk.
     LOADING_TEXT = AREA == 0x04 || AREA == 0x0a || AREA == 0x2f || AREA == 0x5c || AREA == 0x6c ||
@@ -335,8 +378,8 @@ static const Change changes[] = {
     CALL(0x494115, 0x492f00, status_exit),
     CALL(0x4317c4, 0x42db40, drop_player),
     {0x44c0b2, {0xbb, 0x54, 0xab, 0x79, 0x00}, {0}, 5, jedi_battle_pick},
-    // Status screens that still show go by as if Jump was held, the first one included.
-    {0x49317a, {0x74, 0x08}, {0xeb, 0x34}, 2, NULL},
+    // Status screens that still show go by as if Jump was held, if each_frame() cleared STATUS_FIRST_TIME.
+    {0x49317a, {0x74, 0x08}, {0x74, 0x34}, 2, NULL},
     // The save menu after one opens at once: a wait of 0 seconds, not 1.
     {0x493fad, {0x00, 0x00, 0x80, 0x3f}, {0x00, 0x00, 0x00, 0x00}, 4, NULL},
     // A new game starts in the diner without the camera pan.
@@ -405,3 +448,4 @@ BOOL WINAPI DllMain(HINSTANCE dll, DWORD reason, void *unused)
     }
     return TRUE;
 }
+#endif
