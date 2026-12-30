@@ -52,6 +52,9 @@ BOOL WINAPI DllMain(HINSTANCE dll, DWORD reason, void *unused)
 // The save.
 #define STUDS VALUE(int, 0x32d8aa4)
 #define TRUE_JEDI VALUE(uint8_t, 0x32d88a2)          // In how many chapters.
+// 1 once the diner has started you between the Episode 2 and 3 doors, which it does the first time you return with
+// Negotiations completed.
+#define DOORS_SEEN VALUE(uint8_t, 0x32d88a3)
 #define RECORD(CHAPTER) (0x32d89b0 + 8 * (CHAPTER))  // Open, completed, True Jedi, all minikits, how many minikits.
 #define MINIKITS_FOUND(ROOM) VALUE(uint16_t, 0x32d88b0 + 2 * (ROOM))
 
@@ -82,7 +85,7 @@ enum {
     DINER = 0x7b,
     TITLE = 0x7c,
 };
-enum { PODRACE = 3, GUNSHIP = 10, DOGFIGHT = 13, CHAPTERS = 19, BONUS = 20 };
+enum { PODRACE = 3, MAUL = 5, GUNSHIP = 10, DOGFIGHT = 13, CHAPTERS = 19, BONUS = 20 };
 
 static int to_counter; // The next time the diner loads, start in front of the doors.
 
@@ -235,8 +238,12 @@ static void __cdecl before_switch(void *level)
             break;
         }
     // Without a chapter to come from, the diner starts as it does for a loaded save: not at that chapter's door.
-    if (TARGET == DINER && to_counter)
+    if (TARGET == DINER && to_counter) {
+        // After Episode 1 always start between those doors, even if an earlier return already did.
+        if (CHAPTER == MAUL && !FREE_PLAY)
+            DOORS_SEEN = 0;
         CHAPTER = -1;
+    }
     to_counter = 0;
 }
 

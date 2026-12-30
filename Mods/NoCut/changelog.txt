@@ -150,3 +150,5 @@ Rules ported from Podrace's version of coolestto's GCN nocuts.
      - With it on, it works like 2.0
 
 2: The first status screen of a new game can only be skipped if you exit Negotiations with 0 studs, like in 1.6. 2.0 skipped it with any amount.
+
+3: After Episode 1 you always start between the Episode 2 and 3 doors in the diner.
