@@ -152,3 +152,10 @@ Rules ported from Podrace's version of coolestto's GCN nocuts.
 2: The first status screen of a new game can only be skipped if you exit Negotiations with 0 studs, like in 1.6. 2.0 skipped it with any amount.
 
 3: After Episode 1 you always start between the Episode 2 and 3 doors in the diner.
+
+
+-- 2.2 --
+
+1: Status screens work like they do in the game again. 2.0 and 2.1 sped up every one that showed, even with skipping turned off. Now they count up at the normal speed, you tap to go through them, and the save menu opens when it normally does.
+
+2: With 0 studs in Negotiations, you can tap through the first status screen of a new game, like in 1.6. In 2.1 it went by on its own.

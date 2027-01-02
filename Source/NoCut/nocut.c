@@ -340,8 +340,8 @@ static void __cdecl each_frame(int *flag)
         complete_ship_level(DOGFIGHT);
 #endif
 
-    // The game doesn't let you skip through the first status screen of a new game, the one of Negotiations. With no
-    // studs to count, you can.
+    // Each tap of Jump finishes one entry of a status screen, but the game ignores it on the first one of a new game,
+    // the one of Negotiations, while this is set. With no studs to count, tapping works there too.
     if (STATUS_CHAPTER != 0 || STATUS_LEVEL_STUDS == 0)
         STATUS_FIRST_TIME = 0;
 
@@ -378,10 +378,6 @@ static const Change changes[] = {
     CALL(0x494115, 0x492f00, status_exit),
     CALL(0x4317c4, 0x42db40, drop_player),
     {0x44c0b2, {0xbb, 0x54, 0xab, 0x79, 0x00}, {0}, 5, jedi_battle_pick},
-    // Status screens that still show go by as if Jump was held, if each_frame() cleared STATUS_FIRST_TIME.
-    {0x49317a, {0x74, 0x08}, {0x74, 0x34}, 2, NULL},
-    // The save menu after one opens at once: a wait of 0 seconds, not 1.
-    {0x493fad, {0x00, 0x00, 0x80, 0x3f}, {0x00, 0x00, 0x00, 0x00}, 4, NULL},
     // A new game starts in the diner without the camera pan.
     {0x45ce86, {0x01, 0x00, 0x00, 0x00}, {0x00, 0x00, 0x00, 0x00}, 4, NULL},
 };
